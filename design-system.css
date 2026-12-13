@@ -4346,6 +4346,136 @@ body:has(#section-arena2:not(.hidden)) #invPanel {
     margin-bottom: 0;
 }
 
+.sp-utility-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 2px;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.sp-utility-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.sp-utility-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 32px;
+    padding: 4px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--ds-border);
+    background: var(--ds-surface);
+    color: var(--ds-muted);
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.sp-utility-btn:hover {
+    background: var(--ds-card);
+    color: var(--ds-text);
+    border-color: var(--ds-border-strong);
+}
+
+.fb-card-actions,
+.sp-fb-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding-top: 6px;
+    border-top: 1px solid var(--ds-border);
+    margin-top: 2px;
+    width: 100%;
+    min-width: 0;
+}
+
+.fb-action-btn {
+    min-height: 42px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: none;
+    background: transparent;
+    color: var(--ds-muted);
+    font-size: 13.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    min-width: 0;
+    transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+.fb-action-btn:hover {
+    background: var(--ds-surface);
+    color: var(--ds-text);
+}
+
+.fb-action-btn:active {
+    transform: scale(0.98);
+}
+
+.fb-action-btn:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--ds-accent-ring);
+}
+
+.fb-action-btn.is-liked,
+.fb-action-btn.is-active {
+    color: var(--ds-accent);
+    background: var(--ds-accent-soft);
+    font-weight: 700;
+}
+
+.fb-action-btn.is-liked .fb-action-svg {
+    fill: var(--ds-accent-soft);
+    stroke: var(--ds-accent);
+}
+
+.fb-action-svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+}
+
+.fb-action-count {
+    font-size: 12.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+    .fb-card-actions,
+    .sp-fb-actions {
+        gap: 2px;
+    }
+    .fb-action-btn {
+        min-height: 44px;
+        padding: 6px 4px;
+        font-size: 12.5px;
+        gap: 4px;
+    }
+}
+
 .sp-actions-row,
 .project-feed-card .reaction-actions-row {
     display: flex;

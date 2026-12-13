@@ -2268,21 +2268,21 @@ body.in-messenger-view .main-area,
 /* Facebook-style Unified Bottom Action Bar */
 .ex-post-actions {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
-    padding: 4px 8px;
-    border-top: 1px solid #f1f5f9;
+    padding: 5px 8px;
+    border-top: 1px solid var(--ds-border, #e2e8f0);
     background: var(--ds-card, #ffffff);
 }
 
 .ex-post-action-btn {
-    min-height: 40px;
+    min-height: 42px;
     padding: 6px 8px;
     border-radius: 8px;
     border: none;
     background: transparent;
     color: var(--ds-muted, #64748b);
-    font-size: 13px;
+    font-size: 13.5px;
     font-weight: 600;
     display: inline-flex;
     align-items: center;
@@ -2290,7 +2290,7 @@ body.in-messenger-view .main-area,
     gap: 6px;
     cursor: pointer;
     white-space: nowrap;
-    transition: background-color 0.14s ease, color 0.14s ease;
+    transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
 }
 
 .ex-post-action-btn:hover {
@@ -2298,32 +2298,73 @@ body.in-messenger-view .main-area,
     color: var(--ds-text, #0f172a);
 }
 
+.ex-post-action-btn:active {
+    transform: scale(0.98);
+}
+
+.ex-post-action-btn:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--ds-accent-ring, rgba(37, 99, 235, 0.18));
+}
+
 .ex-post-action-btn.is-liked,
 .ex-post-action-btn.is-active {
     color: var(--ds-accent, #2563eb);
-    background: rgba(37, 99, 235, 0.07);
+    background: var(--ds-accent-soft, rgba(37, 99, 235, 0.08));
     font-weight: 700;
 }
 
 .ex-post-action-btn.is-liked .ex-action-svg {
-    fill: rgba(37, 99, 235, 0.15);
+    fill: var(--ds-accent-soft, rgba(37, 99, 235, 0.16));
+    stroke: var(--ds-accent, #2563eb);
 }
 
 .ex-action-svg {
-    width: 16px;
-    height: 16px;
+    width: 17px;
+    height: 17px;
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.85;
+    stroke-width: 1.9;
     stroke-linecap: round;
     stroke-linejoin: round;
     flex-shrink: 0;
 }
 
 .ex-action-count {
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
+}
+
+.ex-utility-row {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.ex-refsol-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--ds-border, #e2e8f0);
+    background: var(--ds-surface, #f8fafc);
+    color: var(--ds-text-secondary, #334155);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.ex-refsol-toggle-btn:hover,
+.ex-refsol-toggle-btn.is-active {
+    background: var(--ds-accent-soft, rgba(37, 99, 235, 0.08));
+    border-color: var(--ds-accent, #2563eb);
+    color: var(--ds-accent, #2563eb);
 }
 
 /* Inline Collapsible Reference Solution */
@@ -3645,10 +3686,16 @@ body.in-messenger-view .main-area,
     }
     .ex-filter-select { width: 100%; }
     .ex-post-actions {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 2px;
+        padding: 4px;
     }
-    .ex-post-action-btn { min-height: 42px; }
+    .ex-post-action-btn {
+        min-height: 44px;
+        padding: 6px 4px;
+        font-size: 12.5px;
+        gap: 4px;
+    }
     .ex-correct-top-row {
         flex-direction: column;
         align-items: stretch;

@@ -421,50 +421,63 @@ function renderSharedProjects() {
         codeBox.textContent = proj.content || '';
         card.appendChild(codeBox);
 
-        const actionsRow = document.createElement('div');
-        actionsRow.className = 'reaction-actions-row sp-actions-split';
-        const leftGrp = document.createElement('div');
-        leftGrp.className = 'sp-actions-group';
+        const utilityRow = document.createElement('div');
+        utilityRow.className = 'sp-utility-row';
+        const utilityGroup = document.createElement('div');
+        utilityGroup.className = 'sp-utility-group';
 
-        const likeBtn = document.createElement('button');
-        likeBtn.type = 'button';
-        likeBtn.className = `reaction-btn ${myReaction === 'like' ? 'active-like' : ''}`;
-        likeBtn.textContent = `👍 إعجاب ${proj.likes || 0}`;
-        likeBtn.onclick = () => toggleProjectReaction(proj.id, 'like');
-
-        const dislikeBtn = document.createElement('button');
-        dislikeBtn.type = 'button';
-        dislikeBtn.className = `reaction-btn ${myReaction === 'dislike' ? 'active-dislike' : ''}`;
-        dislikeBtn.textContent = `👎 ديسلايك ${proj.dislikes || 0}`;
-        dislikeBtn.onclick = () => toggleProjectReaction(proj.id, 'dislike');
-
-        const cmtBtn = document.createElement('button');
-        cmtBtn.type = 'button';
-        cmtBtn.className = 'reaction-btn';
-        cmtBtn.textContent = `💬 تعليقات ${commentsCount}`;
-        cmtBtn.onclick = () => toggleCommentsDrawer(proj.id);
-
-        leftGrp.append(likeBtn, dislikeBtn, cmtBtn);
-
-        const rightGrp = document.createElement('div');
-        rightGrp.className = 'sp-actions-group';
         const usefulBtn = document.createElement('button');
         usefulBtn.type = 'button';
-        usefulBtn.className = 'copy-mini-btn';
-        usefulBtn.style.fontSize = '11px';
+        usefulBtn.className = 'sp-utility-btn';
         usefulBtn.textContent = 'مفيد 👍';
         usefulBtn.onclick = () => markProjectUseful(proj.id);
 
         const reportBtn = document.createElement('button');
         reportBtn.type = 'button';
-        reportBtn.className = 'copy-mini-btn';
-        reportBtn.style.cssText = 'font-size:11px; color:#ef4444; border-color:rgba(239,68,68,0.3);';
+        reportBtn.className = 'sp-utility-btn';
+        reportBtn.style.cssText = 'color:#ef4444; border-color:rgba(239,68,68,0.3);';
         reportBtn.textContent = 'إبلاغ ⚠️';
         reportBtn.onclick = () => reportProject(proj.id);
 
-        rightGrp.append(usefulBtn, reportBtn);
-        actionsRow.append(leftGrp, rightGrp);
-        card.appendChild(actionsRow);
+        utilityGroup.append(usefulBtn, reportBtn);
+        utilityRow.appendChild(utilityGroup);
+        card.appendChild(utilityRow);
+
+        const actionsBar = document.createElement('div');
+        actionsBar.className = 'sp-fb-actions fb-card-actions';
+        actionsBar.setAttribute('role', 'group');
+        actionsBar.setAttribute('aria-label', 'تفاعلات المشروع');
+
+        const likeBtn = document.createElement('button');
+        likeBtn.type = 'button';
+        likeBtn.className = `fb-action-btn ${myReaction === 'like' ? 'is-liked' : ''}`;
+        likeBtn.setAttribute('aria-pressed', myReaction === 'like' ? 'true' : 'false');
+        likeBtn.innerHTML = `<svg class="fb-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"/><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg><span>أعجبني</span><span class="fb-action-count">${Number(proj.likes) || 0}</span>`;
+        likeBtn.onclick = () => toggleProjectReaction(proj.id, 'like');
+
+        const cmtBtn = document.createElement('button');
+        cmtBtn.type = 'button';
+        cmtBtn.className = `fb-action-btn ${isDrawerOpen ? 'is-active' : ''}`;
+        cmtBtn.setAttribute('aria-expanded', isDrawerOpen ? 'true' : 'false');
+        cmtBtn.innerHTML = `<svg class="fb-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg><span>تعليق</span><span class="fb-action-count">${commentsCount}</span>`;
+        cmtBtn.onclick = () => toggleCommentsDrawer(proj.id);
+
+        const shareBtn = document.createElement('button');
+        shareBtn.type = 'button';
+        shareBtn.className = 'fb-action-btn';
+        shareBtn.innerHTML = `<svg class="fb-action-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg><span>مشاركة</span>`;
+        shareBtn.onclick = async () => {
+            const socialUtils = window.SocialActionsUtils;
+            if (socialUtils && typeof socialUtils.buildProjectShareData === 'function' && typeof socialUtils.shareCardContent === 'function') {
+                const payload = socialUtils.buildProjectShareData(proj, meta);
+                await socialUtils.shareCardContent(payload);
+            } else if (typeof copyTextToClipboard === 'function') {
+                copyTextToClipboard(`${proj.title || ''}\n\n${proj.content || ''}`.trim(), 'تم نسخ الرابط');
+            }
+        };
+
+        actionsBar.append(likeBtn, cmtBtn, shareBtn);
+        card.appendChild(actionsBar);
 
         if (isDrawerOpen) {
             const drawer = document.createElement('div');

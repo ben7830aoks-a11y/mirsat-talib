@@ -965,8 +965,7 @@
             btn.setAttribute('aria-pressed', state.liked ? 'true' : 'false');
         }
         if (countEl) {
-            countEl.textContent = state.count > 0 ? String(state.count) : '';
-            countEl.classList.toggle('hidden', state.count <= 0);
+            countEl.textContent = String(Math.max(0, Number(state.count) || 0));
         }
     }
 
@@ -992,19 +991,36 @@
         const it = items.find(x => x.id === exId);
         if (!it) return;
         const cur = current();
+        const socialUtils = window.SocialActionsUtils;
+        if (socialUtils && typeof socialUtils.buildExerciseShareData === 'function' && typeof socialUtils.shareCardContent === 'function') {
+            const payload = socialUtils.buildExerciseShareData(it, {
+                y: cur.y,
+                s: cur.s,
+                sub: cur.sub,
+                yearLabel: YEARS[cur.y] || '',
+                specLabel: SPECS[cur.s] || '',
+                subjectLabel: SUBJECTS[cur.sub] || ''
+            });
+            const res = await socialUtils.shareCardContent(payload, {
+                showToast: (txt, err) => {
+                    msg(txt, err);
+                    if (typeof showToast === 'function') showToast(txt, Boolean(err));
+                }
+            });
+            if (res && res.ok) return;
+        }
         const shareText = `📚 ${it.title} (#${String(it.teacherId || it.authorId || it.id).toUpperCase()})\n${YEARS[cur.y] || ''} · ${SPECS[cur.s] || ''} · ${SUBJECTS[cur.sub] || ''}\n\n${it.statement}`;
         try {
-            if (typeof copyTextToClipboard === 'function') {
-                copyTextToClipboard(shareText, 'تم نسخ التمرين للمشاركة ✅');
-            } else if (navigator.clipboard && navigator.clipboard.writeText) {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
                 await navigator.clipboard.writeText(shareText);
-                msg('تم نسخ التمرين للمشاركة ✅');
-                if (typeof showToast === 'function') showToast('تم نسخ التمرين للمشاركة ✅');
-            } else {
-                msg('التمرين جاهز للمشاركة ✅');
+            } else if (typeof copyTextToClipboard === 'function') {
+                copyTextToClipboard(shareText, 'تم نسخ الرابط');
             }
+            msg('تم نسخ الرابط');
+            if (typeof showToast === 'function') showToast('تم نسخ الرابط');
         } catch (_) {
-            msg('تم نسخ التمرين للمشاركة ✅');
+            msg('تم نسخ الرابط');
+            if (typeof showToast === 'function') showToast('تم نسخ الرابط');
         }
     };
 
@@ -1013,8 +1029,7 @@
         const countEl = $('ex-comments-count-' + exId);
         const exComms = commentsData[exId] || [];
         if (countEl) {
-            countEl.textContent = exComms.length > 0 ? String(exComms.length) : '';
-            countEl.classList.toggle('hidden', exComms.length <= 0);
+            countEl.textContent = String(exComms.length);
         }
         if (listEl) {
             listEl.innerHTML = buildCommentsListHtml(exId);
@@ -1378,32 +1393,31 @@
             const isOpen = openCommentThreads.has(it.id) || hasDraft;
             const likeState = getLikeState(it.id);
 
-            const actionBarHtml = `
-                <div class="ex-post-actions">
-                    <button type="button" class="ex-post-action-btn ex-post-solve-btn" onclick="openExSolveModal('${esc(it.id)}')">
-                        <svg class="ex-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-                        <span>✍️ حل</span>
+            const refSolUtilityHtml = hasRefSol
+                ? `<div class="ex-utility-row">
+                    <button type="button" id="ex-refsol-btn-${esc(it.id)}" class="ex-refsol-toggle-btn ${isRefOpen ? 'is-active' : ''}" aria-expanded="${isRefOpen ? 'true' : 'false'}" onclick="exToggleRefSolution('${esc(it.id)}')">
+                        <svg class="ex-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2h6c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"/></svg>
+                        <span>الحل المرجعي</span>
                     </button>
+                </div>`
+                : '';
+
+            const actionBarHtml = `
+                <div class="ex-post-actions" role="group" aria-label="تفاعلات التمرين">
                     <button type="button" id="ex-like-btn-${esc(it.id)}" class="ex-post-action-btn ${likeState.liked ? 'is-liked' : ''}" aria-pressed="${likeState.liked ? 'true' : 'false'}" onclick="exToggleLike('${esc(it.id)}')">
                         <svg class="ex-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"/><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>
-                        <span>إعجاب</span>
-                        <span id="ex-like-count-${esc(it.id)}" class="ex-action-count ${likeState.count > 0 ? '' : 'hidden'}">${likeState.count > 0 ? likeState.count : ''}</span>
+                        <span>أعجبني</span>
+                        <span id="ex-like-count-${esc(it.id)}" class="ex-action-count">${Math.max(0, Number(likeState.count) || 0)}</span>
                     </button>
                     <button type="button" id="ex-comments-toggle-${esc(it.id)}" class="ex-post-action-btn ${isOpen ? 'is-active' : ''}" aria-expanded="${isOpen ? 'true' : 'false'}" onclick="exToggleCommentsThread('${esc(it.id)}')">
                         <svg class="ex-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
-                        <span>تعليقات</span>
-                        <span id="ex-comments-count-${esc(it.id)}" class="ex-action-count ${exComms.length > 0 ? '' : 'hidden'}">${exComms.length > 0 ? exComms.length : ''}</span>
+                        <span>تعليق</span>
+                        <span id="ex-comments-count-${esc(it.id)}" class="ex-action-count">${exComms.length}</span>
                     </button>
                     <button type="button" class="ex-post-action-btn" onclick="exShareExercise('${esc(it.id)}')">
                         <svg class="ex-action-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
                         <span>مشاركة</span>
                     </button>
-                    ${hasRefSol
-                        ? `<button type="button" id="ex-refsol-btn-${esc(it.id)}" class="ex-post-action-btn ${isRefOpen ? 'is-active' : ''}" aria-expanded="${isRefOpen ? 'true' : 'false'}" onclick="exToggleRefSolution('${esc(it.id)}')">
-                            <svg class="ex-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2h6c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"/></svg>
-                            <span>الحل المرجعي</span>
-                        </button>`
-                        : ''}
                 </div>
             `;
 
@@ -1448,6 +1462,7 @@
                     <h4 class="ex-title">${esc(it.title)}</h4>
                     <div class="ex-statement">${formatExMathText(it.statement)}</div>
                     ${imgs}
+                    ${refSolUtilityHtml}
                     ${teacherActions}
                 </div>
                 ${actionBarHtml}

@@ -3325,6 +3325,23 @@ ${sciCtx}`;
         let pendingShareImages = [];
         const openShareCommentsSet = new Set();
         const expandedShareContentSet = new Set();
+        const LS_PROJ_LIKES = "ssp_project_local_likes_v1";
+        function loadLocalProjectLikes() {
+            try {
+                const raw = localStorage.getItem(LS_PROJ_LIKES);
+                return raw ? JSON.parse(raw) : {};
+            } catch (_) {
+                return {};
+            }
+        }
+        function saveLocalProjectLike(projId, liked) {
+            try {
+                const map = loadLocalProjectLikes();
+                if (liked) map[projId] = true;
+                else delete map[projId];
+                localStorage.setItem(LS_PROJ_LIKES, JSON.stringify(map));
+            } catch (_) {}
+        }
         const shareFilterState = {
             search: "",
             domain: "all",
@@ -3965,10 +3982,14 @@ ${sciCtx}`;
 
             const enriched = (projects || []).map((proj) => {
                 const meta = parseSharedProjectMeta(proj.content, proj);
-                const likesCount = Object.keys(proj.reactions?.likes || {}).length;
-                const dislikesCount = Object.keys(proj.reactions?.dislikes || {}).length;
-                const commentsCount = Object.keys(proj.comments || {}).length;
-                return { proj, meta, likesCount, dislikesCount, commentsCount };
+                const socialUtils = window.SocialActionsUtils;
+                const likeState = socialUtils && typeof socialUtils.computeProjectLikeState === "function"
+                    ? socialUtils.computeProjectLikeState(proj, actor.uid, actor.uid || actor.id, loadLocalProjectLikes())
+                    : { count: Object.keys(proj.reactions?.likes || {}).length, liked: false };
+                const commentsCount = socialUtils && typeof socialUtils.countProjectComments === "function"
+                    ? socialUtils.countProjectComments(proj)
+                    : Object.keys(proj.comments || {}).length;
+                return { proj, meta, likesCount: likeState.count, dislikesCount: 0, commentsCount };
             });
 
             const filtered = enriched.filter(({ proj, meta }) => {
@@ -4249,73 +4270,27 @@ ${sciCtx}`;
                     }
                 }
 
-                const likesObj = proj.reactions?.likes || {};
-                const dislikesObj = proj.reactions?.dislikes || {};
-                const userLiked = !!likesObj[myActorKey];
-                const userDisliked = !!dislikesObj[myActorKey];
+                const localLikesMap = loadLocalProjectLikes();
+                const socialUtils = window.SocialActionsUtils;
+                const likeState = socialUtils && typeof socialUtils.computeProjectLikeState === "function"
+                    ? socialUtils.computeProjectLikeState(proj, actor.uid, myActorKey, localLikesMap)
+                    : {
+                        count: Object.keys(proj.reactions?.likes || {}).length,
+                        liked: Boolean((proj.reactions && proj.reactions[myActorKey] === true) || (proj.reactions?.likes && proj.reactions.likes[myActorKey]))
+                    };
+                const userLiked = likeState.liked;
+                const displayLikesCount = likeState.count;
 
-                const actionsRow = document.createElement("div");
-                actionsRow.className = "sp-actions-row";
+                const isMyProject = (actor.uid && proj.authorUid === actor.uid) || proj.authorId === myActorKey || (actor.id && String(proj.authorStudentId || "").replace(/^#/, "") === String(actor.id).replace(/^#/, ""));
 
-                const likeBtn = document.createElement("button");
-                likeBtn.type = "button";
-                likeBtn.className = "reaction-btn" + (userLiked ? " active-like" : "");
-                likeBtn.textContent = `👍 إعجاب (${likesCount})`;
-                likeBtn.onclick = () => {
-                    const u = getActor();
-                    const key = u.uid || u.id;
-                    const base = rtdb.ref(`public/projects/${proj.id}/reactions`);
-                    if (userLiked) {
-                        base.child(`likes/${key}`).remove();
-                    } else {
-                        base.child(`dislikes/${key}`).remove();
-                        base.child(`likes/${key}`).set(true);
-                    }
-                };
-
-                const dislikeBtn = document.createElement("button");
-                dislikeBtn.type = "button";
-                dislikeBtn.className = "reaction-btn" + (userDisliked ? " active-dislike" : "");
-                dislikeBtn.textContent = `👎 (${dislikesCount})`;
-                dislikeBtn.onclick = () => {
-                    const u = getActor();
-                    const key = u.uid || u.id;
-                    const base = rtdb.ref(`public/projects/${proj.id}/reactions`);
-                    if (userDisliked) {
-                        base.child(`dislikes/${key}`).remove();
-                    } else {
-                        base.child(`likes/${key}`).remove();
-                        base.child(`dislikes/${key}`).set(true);
-                    }
-                };
-
-                const commentsOpen = openShareCommentsSet.has(proj.id);
-                const commentsBtn = document.createElement("button");
-                commentsBtn.type = "button";
-                commentsBtn.className = "reaction-btn" + (commentsOpen ? " active-like" : "");
-                commentsBtn.textContent = `💬 تعليقات (${commentsCount})`;
-                commentsBtn.onclick = () => {
-                    if (openShareCommentsSet.has(proj.id)) openShareCommentsSet.delete(proj.id);
-                    else openShareCommentsSet.add(proj.id);
-                    renderPublicProjectsFeed(latestPublicProjects);
-                };
-
-                const copyBtn = document.createElement("button");
-                copyBtn.type = "button";
-                copyBtn.className = "reaction-btn";
-                copyBtn.textContent = "📋 نسخ";
-                copyBtn.onclick = () => {
-                    const toCopy = `${proj.title || ""}\n\n${meta.cleanText || ""}`.trim();
-                    if (typeof copyTextToClipboard === "function") {
-                        copyTextToClipboard(toCopy, "تم نسخ محتوى المشروع 📋");
-                    } else if (navigator.clipboard) {
-                        navigator.clipboard.writeText(toCopy).catch(() => {});
-                    }
-                };
+                const utilityRow = document.createElement("div");
+                utilityRow.className = "sp-utility-row";
+                const utilityLeft = document.createElement("div");
+                utilityLeft.className = "sp-utility-group";
 
                 const saveNoteBtn = document.createElement("button");
                 saveNoteBtn.type = "button";
-                saveNoteBtn.className = "reaction-btn";
+                saveNoteBtn.className = "sp-utility-btn";
                 saveNoteBtn.textContent = "📝 لملاحظاتي";
                 saveNoteBtn.onclick = () => {
                     const videoNotePart = (meta.video && meta.video.src && !/^data:/i.test(meta.video.src))
@@ -4335,20 +4310,20 @@ ${sciCtx}`;
                         }
                     }
                 };
-
-                actionsRow.append(likeBtn, dislikeBtn, commentsBtn, copyBtn, saveNoteBtn);
+                utilityLeft.appendChild(saveNoteBtn);
 
                 if (meta.link) {
                     const linkAnchor = document.createElement("a");
                     linkAnchor.href = meta.link;
                     linkAnchor.target = "_blank";
                     linkAnchor.rel = "noopener noreferrer";
-                    linkAnchor.className = "reaction-btn sp-ext-link";
+                    linkAnchor.className = "sp-utility-btn sp-ext-link";
                     linkAnchor.textContent = "🔗 معاينة";
-                    actionsRow.appendChild(linkAnchor);
+                    utilityLeft.appendChild(linkAnchor);
                 }
 
-                const isMyProject = proj.authorId === myActorKey || (actor.id && String(proj.authorStudentId || "").replace(/^#/, "") === String(actor.id).replace(/^#/, ""));
+                utilityRow.appendChild(utilityLeft);
+
                 if (isMyProject) {
                     const delBtn = document.createElement("button");
                     delBtn.type = "button";
@@ -4358,7 +4333,7 @@ ${sciCtx}`;
                     delBtn.onclick = () => {
                         if (delBtn.dataset.confirm === "1") {
                             clearTimeout(confirmTimer);
-                            rtdb.ref(`public/projects/${proj.id}`).remove();
+                            rtdb.ref(`public/projects/${proj.id}`).remove().catch(() => {});
                             return;
                         }
                         delBtn.dataset.confirm = "1";
@@ -4368,10 +4343,85 @@ ${sciCtx}`;
                             delBtn.textContent = "🗑️ حذف";
                         }, 3000);
                     };
-                    actionsRow.appendChild(delBtn);
+                    utilityRow.appendChild(delBtn);
                 }
 
-                card.appendChild(actionsRow);
+                card.appendChild(utilityRow);
+
+                const actionsBar = document.createElement("div");
+                actionsBar.className = "sp-fb-actions fb-card-actions";
+                actionsBar.setAttribute("role", "group");
+                actionsBar.setAttribute("aria-label", "تفاعلات المشروع");
+
+                const likeBtn = document.createElement("button");
+                likeBtn.type = "button";
+                likeBtn.className = "fb-action-btn" + (userLiked ? " is-liked" : "");
+                likeBtn.setAttribute("aria-pressed", userLiked ? "true" : "false");
+                likeBtn.innerHTML = `<svg class="fb-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"/><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg><span>أعجبني</span><span class="fb-action-count">${displayLikesCount}</span>`;
+                likeBtn.onclick = async () => {
+                    const u = getActor();
+                    const authUid = u.uid || (typeof firebase !== "undefined" && firebase.auth && firebase.auth().currentUser ? firebase.auth().currentUser.uid : "");
+                    const nextLiked = !userLiked;
+                    saveLocalProjectLike(proj.id, nextLiked);
+                    if (!proj.reactions || typeof proj.reactions !== "object") proj.reactions = {};
+                    const key = authUid || u.id || myActorKey;
+                    if (nextLiked) {
+                        proj.reactions[key] = true;
+                    } else {
+                        delete proj.reactions[key];
+                        if (proj.reactions.likes && typeof proj.reactions.likes === "object") {
+                            delete proj.reactions.likes[key];
+                        }
+                    }
+                    renderPublicProjectsFeed(latestPublicProjects);
+
+                    if (authUid && !proj.__localFallback && typeof rtdb !== "undefined" && rtdb) {
+                        try {
+                            await rtdb.ref(`public/projects/${proj.id}/reactions/${authUid}`).set(nextLiked ? true : null);
+                        } catch (_) {}
+                    }
+                };
+
+                const commentsOpen = openShareCommentsSet.has(proj.id);
+                const commentsBtn = document.createElement("button");
+                commentsBtn.type = "button";
+                commentsBtn.className = "fb-action-btn" + (commentsOpen ? " is-active" : "");
+                commentsBtn.setAttribute("aria-expanded", commentsOpen ? "true" : "false");
+                commentsBtn.innerHTML = `<svg class="fb-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg><span>تعليق</span><span class="fb-action-count">${commentsCount}</span>`;
+                commentsBtn.onclick = () => {
+                    const willOpen = !openShareCommentsSet.has(proj.id);
+                    if (willOpen) openShareCommentsSet.add(proj.id);
+                    else openShareCommentsSet.delete(proj.id);
+                    renderPublicProjectsFeed(latestPublicProjects);
+                    if (willOpen) {
+                        setTimeout(() => {
+                            const inp = document.getElementById(`spCommentInput-${proj.id}`);
+                            if (inp) inp.focus();
+                        }, 30);
+                    }
+                };
+
+                const shareBtn = document.createElement("button");
+                shareBtn.type = "button";
+                shareBtn.className = "fb-action-btn";
+                shareBtn.innerHTML = `<svg class="fb-action-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg><span>مشاركة</span>`;
+                shareBtn.onclick = async () => {
+                    if (socialUtils && typeof socialUtils.buildProjectShareData === "function" && typeof socialUtils.shareCardContent === "function") {
+                        const payload = socialUtils.buildProjectShareData(proj, meta);
+                        await socialUtils.shareCardContent(payload);
+                    } else {
+                        const toCopy = `${proj.title || ""}\n\n${meta.cleanText || ""}`.trim();
+                        if (typeof copyTextToClipboard === "function") {
+                            copyTextToClipboard(toCopy, "تم نسخ الرابط");
+                        } else if (navigator.clipboard && navigator.clipboard.writeText) {
+                            await navigator.clipboard.writeText(toCopy).catch(() => {});
+                            if (typeof showToast === "function") showToast("تم نسخ الرابط");
+                        }
+                    }
+                };
+
+                actionsBar.append(likeBtn, commentsBtn, shareBtn);
+                card.appendChild(actionsBar);
 
                 if (commentsOpen) {
                     const commentsBox = document.createElement("div");
@@ -4393,20 +4443,28 @@ ${sciCtx}`;
                             const cBody = document.createElement("div");
                             cBody.className = "sp-comment-body";
                             const cAuthor = document.createElement("strong");
-                            cAuthor.style.color = "#2563eb";
+                            cAuthor.style.color = "var(--ds-accent, #2563eb)";
                             cAuthor.textContent = `${c.authorName || "طالب"}: `;
                             const cText = document.createElement("span");
                             cText.textContent = c.text || "";
                             cBody.append(cAuthor, cText);
                             cRow.appendChild(cBody);
 
-                            if (c.authorId === myActorKey) {
+                            if ((actor.uid && c.authorUid === actor.uid) || c.authorId === myActorKey) {
                                 const cDel = document.createElement("button");
                                 cDel.type = "button";
                                 cDel.className = "sp-comment-del";
                                 cDel.title = "حذف التعليق";
                                 cDel.textContent = "✕";
-                                cDel.onclick = () => rtdb.ref(`public/projects/${proj.id}/comments/${cKey}`).remove();
+                                cDel.onclick = () => {
+                                    if (proj.comments && typeof proj.comments === "object") {
+                                        delete proj.comments[cKey];
+                                    }
+                                    if (!proj.__localFallback && typeof rtdb !== "undefined" && rtdb) {
+                                        rtdb.ref(`public/projects/${proj.id}/comments/${cKey}`).remove().catch(() => {});
+                                    }
+                                    renderPublicProjectsFeed(latestPublicProjects);
+                                };
                                 cRow.appendChild(cDel);
                             }
                             commentsBox.appendChild(cRow);
@@ -4418,26 +4476,52 @@ ${sciCtx}`;
 
                     const cInput = document.createElement("input");
                     cInput.type = "text";
+                    cInput.id = `spCommentInput-${proj.id}`;
                     cInput.className = "sp-comment-input";
-                    cInput.placeholder = "أضف تعليقاً...";
+                    cInput.placeholder = "اكتب تعليقاً...";
+                    cInput.setAttribute("aria-label", "اكتب تعليقاً");
 
                     const cBtn = document.createElement("button");
                     cBtn.type = "button";
                     cBtn.className = "sp-comment-submit";
-                    cBtn.textContent = "تعليق";
+                    cBtn.textContent = "إرسال";
 
-                    const submitComment = () => {
+                    const submitComment = async () => {
                         const txt = String(cInput.value || "").trim().slice(0, 300);
                         if (!txt) return;
                         const u = getActor();
+                        const authUid = u.uid || (typeof firebase !== "undefined" && firebase.auth && firebase.auth().currentUser ? firebase.auth().currentUser.uid : "");
+                        if (!authUid) {
+                            if (typeof showToast === "function") showToast("سجّل الدخول أولاً لإضافة تعليق 🔒", true);
+                            return;
+                        }
                         openShareCommentsSet.add(proj.id);
-                        rtdb.ref(`public/projects/${proj.id}/comments`).push().set({
-                            authorId: u.uid || u.id,
+                        const commentPayload = {
+                            authorUid: authUid,
+                            authorId: authUid,
                             authorName: u.name,
                             text: txt,
-                            createdAt: firebase.database.ServerValue.TIMESTAMP
-                        });
+                            createdAt: Date.now()
+                        };
                         cInput.value = "";
+                        if (!proj.comments || typeof proj.comments !== "object") proj.comments = {};
+                        const tempKey = "c_" + Date.now();
+                        proj.comments[tempKey] = commentPayload;
+                        renderPublicProjectsFeed(latestPublicProjects);
+
+                        if (!proj.__localFallback && typeof rtdb !== "undefined" && rtdb) {
+                            try {
+                                await rtdb.ref(`public/projects/${proj.id}/comments`).push().set({
+                                    authorUid: authUid,
+                                    authorId: authUid,
+                                    authorName: u.name,
+                                    text: txt,
+                                    createdAt: firebase.database.ServerValue.TIMESTAMP
+                                });
+                            } catch (_) {
+                                if (typeof showToast === "function") showToast("تعذر نشر التعليق، تحقق من الاتصال أو الصلاحيات", true);
+                            }
+                        }
                     };
 
                     cBtn.onclick = submitComment;
@@ -4499,12 +4583,14 @@ ${sciCtx}`;
                 throw new Error("بيانات المشروع ناقصة");
             }
             const u = getActor();
+            const authUid = u.uid || (typeof firebase !== "undefined" && firebase.auth && firebase.auth().currentUser ? firebase.auth().currentUser.uid : "");
             const payload = {
                 title,
                 domain,
                 content: encodedContent,
                 mediaType: normalizedVideo ? "video" : ((Array.isArray(o.images) && o.images.length) ? "image" : "text"),
-                authorId: u.uid || u.id,
+                authorUid: authUid || u.id,
+                authorId: authUid || u.id,
                 authorStudentId: u.id,
                 authorName: u.name,
                 createdAt: firebase.database.ServerValue.TIMESTAMP
