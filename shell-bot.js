@@ -588,12 +588,16 @@
             showToast(successMessage || 'تم إرسال النص إلى ملاحظتك بنجاح 📝');
         }
         function sendCalcToNote() { const val = document.getElementById('calcScreen').value.trim(); if (!val) { showToast('لا توجد نتيجة لإرسالها', true); return; } appendToActiveNote(`🔢 نتيجة الآلة الحاسبة: ${val}`, 'تم إرسال النتيجة إلى ملاحظتك 📝'); }
-        function sendGpaToNote() { const txt = document.getElementById('gpaResult').textContent.trim(), details = gpaItems.map(i => `• ${i.subject}: ${i.grade}/20 (معامل ${i.coeff})`).join('\n'); appendToActiveNote(`🎓 ${txt}${details ? '\n' + details : ''}`, 'تم إرسال المعدل إلى ملاحظتك 📝'); }
         function sendFunctionToNote() { const expr = document.getElementById('funcInput').value.trim(); if (!expr) { showToast('أدخل دالة أولاً', true); return; } appendToActiveNote(`📈 دالة رياضية: f(x) = ${expr}`, 'تم إرسال الدالة إلى ملاحظتك 📝'); }
 
         /* ==================== تهيئة عامة ==================== */
         function initWorkspaceData() {
-            gpaItems = [];
+            try {
+                const savedGpa = JSON.parse(localStorage.getItem('smartStudentGpaItems') || 'null');
+                gpaItems = Array.isArray(savedGpa) ? savedGpa : [];
+            } catch (_) {
+                gpaItems = [];
+            }
             if (typeof renderGpaList === 'function') renderGpaList();
             if (typeof initNotes === 'function') initNotes();
             if (typeof initTasks === 'function') initTasks();

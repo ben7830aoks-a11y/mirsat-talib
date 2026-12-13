@@ -319,18 +319,47 @@
                             </div>
                         </div>
 
-                        <div id="gpaPanel" class="hidden" style="margin-top:20px; text-align:right; background:var(--bg-dark); padding:15px; border-radius:8px; border:1px solid var(--border);">
-                            <h4 id="gpaPanelTitle" style="color:var(--accent); margin-bottom:10px;">إدخال مواد المعدل الجامعي</h4>
-                            <div class="row-flex gpa-input-row">
-                                <input type="text" id="gpaSubj" placeholder="المادة" style="flex:1; min-width:0; padding:10px; background:var(--card-bg); color:#0f172a; border:1px solid var(--border); border-radius:6px;">
-                                <input type="text" inputmode="decimal" dir="ltr" id="gpaGrade" placeholder="العلامة (/20)" style="width:110px; padding:10px; background:var(--card-bg); color:#0f172a; border:1px solid var(--border); border-radius:6px;">
-                                <input type="text" inputmode="decimal" dir="ltr" id="gpaCoeff" value="1" placeholder="المعامل" style="width:90px; padding:10px; background:var(--card-bg); color:#0f172a; border:1px solid var(--border); border-radius:6px;">
-                                <button class="btn" id="gpaAddBtn" onclick="addGpaItem()" style="width:auto;">إضافة</button>
+                        <div id="gpaPanel" class="hidden" style="margin-top:20px; text-align:right; background:var(--bg-dark); padding:15px; border-radius:12px; border:1px solid var(--border);">
+                            <div id="gpaLevelSelectView">
+                                <h4 style="color:var(--accent); margin-bottom:8px; text-align:center;">اختر الطور الدراسي للحساب</h4>
+                                <p style="font-size:12px; color:#64748b; margin-bottom:14px; text-align:center;">حدد مستواك الدراسي لفتح حاسبة معدلات مخصصة لمعاملات وطرق حساب موادك:</p>
+                                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px;">
+                                    <button type="button" class="btn" style="background:var(--card-bg); color:#0f172a; border:1px solid var(--border); padding:16px; border-radius:10px; display:flex; flex-direction:column; align-items:center; gap:8px; font-weight:700; cursor:pointer;" onclick="selectGpaLevel('middle')">
+                                        <span style="font-size:28px;">🏫</span>
+                                        <span>الطور المتوسط</span>
+                                        <span style="font-size:11px; color:#64748b; font-weight:normal;">التقويم + الفروض + الاختبار</span>
+                                    </button>
+                                    <button type="button" class="btn" style="background:var(--card-bg); color:#0f172a; border:1px solid var(--border); padding:16px; border-radius:10px; display:flex; flex-direction:column; align-items:center; gap:8px; font-weight:700; cursor:pointer;" onclick="selectGpaLevel('high')">
+                                        <span style="font-size:28px;">🏛️</span>
+                                        <span>الطور الثانوي</span>
+                                        <span style="font-size:11px; color:#64748b; font-weight:normal;">التقويم المستمر + الفروض + الاختبار</span>
+                                    </button>
+                                    <button type="button" class="btn" style="background:var(--card-bg); color:#0f172a; border:1px solid var(--border); padding:16px; border-radius:10px; display:flex; flex-direction:column; align-items:center; gap:8px; font-weight:700; cursor:pointer;" onclick="selectGpaLevel('university')">
+                                        <span style="font-size:28px;">🎓</span>
+                                        <span>الطور الجامعي (LMD)</span>
+                                        <span style="font-size:11px; color:#64748b; font-weight:normal;">أعمال موجهة TD/TP + امتحان</span>
+                                    </button>
+                                </div>
                             </div>
-                            <div id="gpaList" class="sensitive-content" style="max-height: 150px; overflow-y: auto;"></div>
-                            <div style="display:flex; justify-content:center; align-items:center; gap:12px; flex-wrap:wrap; margin-top:10px;">
-                                <h4 id="gpaResult" class="sensitive-content" style="color:#0b815a; margin:0; text-align:center;">المعدل التراكمي: 0.00 / 20</h4>
-                                <button type="button" class="send-to-note-btn" onclick="sendGpaToNote()">📝 إرسال المعدل لملاحظة</button>
+
+                            <div id="gpaCalculatorView" class="hidden">
+                                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+                                    <h4 id="gpaPanelTitle" style="color:var(--accent); margin:0;">حساب المعدل الفصلي</h4>
+                                    <button type="button" class="btn" style="background:transparent; border:1px solid var(--border); color:var(--accent); padding:6px 12px; font-size:12px; border-radius:8px; cursor:pointer;" onclick="changeGpaLevel()">🔄 تغيير الطور</button>
+                                </div>
+
+                                <div id="gpaFormContainer" style="background:var(--card-bg); padding:12px; border-radius:10px; border:1px solid var(--border); margin-bottom:12px;">
+                                </div>
+
+                                <div id="gpaList" class="sensitive-content" style="max-height: 220px; overflow-y: auto; display:flex; flex-direction:column; gap:8px; margin-bottom:12px;"></div>
+
+                                <div style="background:rgba(16, 185, 129, 0.1); border:1px solid rgba(16, 185, 129, 0.3); border-radius:10px; padding:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                                    <h4 id="gpaResult" class="sensitive-content" style="color:#0b815a; margin:0; font-size:16px; font-weight:800;">المعدل الفصلي: 0.00 / 20</h4>
+                                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                                        <button type="button" class="send-to-note-btn" onclick="sendGpaToNote()">📝 إرسال المعدل لملاحظة</button>
+                                        <button type="button" class="btn btn-danger" style="font-size:12px; padding:8px 12px;" onclick="clearGpaItems()">🗑️ مسح الكل</button>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
