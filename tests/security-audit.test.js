@@ -93,6 +93,9 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     assert.match(battleRule.answers['$round']['$playerUid']['.validate'], /!newData\.hasChild\('earned'\)/, 'players cannot submit their own score');
     assert.match(battleRule.answers['$round']['$playerUid']['.validate'], /newData\.child\('at'\)\.val\(\) >= now - 5000/, 'answer timestamps must be server-time bounded');
     assert.ok(rules.battleSecrets && rules.battleLifelines, 'private battle answer and lifeline paths must be protected');
+    assert.ok(rules.battleAnswers, 'battle answers must be stored outside the publicly readable room');
+    assert.equal(battleRule.answers, undefined, 'public room rules must not expose the answer collection');
+    assert.match(battleClient, /battleAnswers\/\\$\{roomCode\}/, 'client must use the private battle answer path');
     const battleClient = fs.readFileSync(path.resolve(__dirname, '../battle-v2.js'), 'utf8');
     assert.match(battleClient, /extraTimeRequests\/\$\{r\}\/\$\{me\(\)\}/, 'client extra-time request must be scoped to the active round');
     assert.match(battleClient, /delete publicQuestion\.answer/, 'multiplayer question payload must omit the answer key');
