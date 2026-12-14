@@ -2160,6 +2160,7 @@ ${sciCtx}`;
                 const actor = getActor();
                 rtdb.ref(`public/studyRoom/${activeStudyChannelId}/messages`).push().set({
                     senderId: actor.id,
+                    senderUid: (window.getCurrentUid ? window.getCurrentUid() : ''),
                     senderName: actor.name,
                     text,
                     createdAt: firebase.database.ServerValue.TIMESTAMP
