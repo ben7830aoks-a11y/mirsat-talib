@@ -260,6 +260,23 @@ async function requireFirebaseAuth(req, res, next) {
   }
 }
 
+let customBattleDatabase = null;
+function getBattleDatabase() {
+  if (process.env.NODE_ENV === 'test' && customBattleDatabase) return customBattleDatabase;
+  return hasAdminDatabase ? admin.database() : null;
+}
+
+function getBattleStreakMultiplier(streak) {
+  if (!streak || streak <= 1) return 1;
+  return Math.min(2, Number((1 + (streak - 1) * 0.2).toFixed(1)));
+}
+
+const battleProcessLimiter = createRateLimiter({
+  windowMs: 60000,
+  max: 120,
+  message: 'طلبات اعتماد نتائج المعركة كثيرة جداً. حاول بعد قليل.'
+});
+
 const aiRateLimiter = createRateLimiter({ windowMs: 60000, max: 30, message: 'تم تجاوز حد استخدام الذكاء الاصطناعي المؤقت. حاول بعد قليل.' });
 const mediaWriteLimiter = createRateLimiter({ windowMs: 60000, max: 40, message: 'تم تجاوز حد رفع الوسائط المؤقت. حاول بعد قليل.' });
 const mediaReadLimiter = createRateLimiter({ windowMs: 60000, max: 240, message: 'تم تجاوز حد طلبات الوسائط المؤقت. حاول بعد قليل.' });
@@ -2364,6 +2381,100 @@ app.use(express.static(__dirname, {
   extensions: ['html']
 }));
 
+// Battle scoring is performed with the Admin SDK; the browser never supplies scores.
+app.post('/api/battle/process-round', requireFirebaseAuth, battleProcessLimiter, async (req, res) => {
+  const roomCode = String((req.body && req.body.roomCode) || '').trim().toUpperCase();
+  const round = Number(req.body && req.body.round);
+  if (!/^[A-Z0-9_-]{4,16}$/.test(roomCode) || !Number.isSafeInteger(round) || round < 1 || round > 1000) {
+    return res.status(400).json({ ok: false, code: 'INVALID_BATTLE_ROUND', error: 'بيانات الجولة غير صالحة.' });
+  }
+
+  const battleDb = getBattleDatabase();
+  if (!battleDb) {
+    return res.status(503).json({ ok: false, code: 'BATTLE_SCORING_UNAVAILABLE', error: 'خدمة اعتماد نتائج المعركة غير مهيأة على الخادم.' });
+  }
+
+  try {
+    const roomRef = battleDb.ref(`public/battles/${roomCode}`);
+    const roomSnap = await roomRef.get();
+    const room = roomSnap.exists() ? roomSnap.val() : null;
+    if (!room) return res.status(404).json({ ok: false, code: 'BATTLE_NOT_FOUND', error: 'الغرفة غير موجودة.' });
+    if (room.hostUid !== req.authUser.uid) {
+      return res.status(403).json({ ok: false, code: 'HOST_ONLY', error: 'اعتماد نتائج الجولة متاح لمضيف الغرفة فقط.' });
+    }
+    if (room.status !== 'playing' || Number(room.round) !== round) {
+      return res.status(409).json({ ok: false, code: 'ROUND_NOT_ACTIVE', error: 'هذه الجولة لم تعد نشطة.' });
+    }
+
+    const options = room.question && Array.isArray(room.question.options) ? room.question.options : [];
+    const secretSnap = await battleDb.ref(`battleSecrets/${roomCode}/${round}`).get();
+    const secret = secretSnap.exists() ? secretSnap.val() : null;
+    if (!secret || !Number.isInteger(secret.answer) || secret.answer < 0 || secret.answer >= options.length || options.length < 2) {
+      return res.status(409).json({ ok: false, code: 'ANSWER_KEY_UNAVAILABLE', error: 'مفتاح إجابة الجولة غير صالح.' });
+    }
+
+    const answersSnap = await battleDb.ref(`battleAnswers/${roomCode}/${round}`).get();
+    const answers = answersSnap.exists() ? (answersSnap.val() || {}) : {};
+    const players = room.players || {};
+    const deadline = Number(room.roundEndsAt) || 0;
+    const now = Date.now();
+    const roundExpired = deadline > 0 && now >= deadline;
+    const totalMs = Math.max(1000, (Number(room.roundSec) || 20) * 1000);
+    let processed = 0;
+    let pending = 0;
+
+    for (const uid of Object.keys(players)) {
+      const player = players[uid];
+      if (!player || (player.eliminated && !answers[uid])) continue;
+      if (Number(player.processedRound) >= round) continue;
+      let answer = answers[uid] || null;
+      if (!answer && roundExpired) answer = { idx: -1, at: deadline };
+      if (!answer) { pending++; continue; }
+
+      const chosenIndex = Number(answer.idx);
+      const answeredAt = Number(answer.at);
+      const validIndex = Number.isInteger(chosenIndex) && chosenIndex >= 0 && chosenIndex < options.length;
+      const timedOut = !Number.isFinite(answeredAt) || answeredAt > deadline || answeredAt > now + 5000 || chosenIndex < 0;
+      const correct = !timedOut && validIndex && chosenIndex === secret.answer;
+      const leftMs = Math.max(0, Math.min(totalMs, deadline - answeredAt));
+      const speedBonus = correct ? Math.round((leftMs / totalMs) * 6) : 0;
+      const streak = correct ? (Number(player.streak) || 0) + 1 : 0;
+      const earned = correct ? Math.round((10 + speedBonus) * getBattleStreakMultiplier(streak)) : 0;
+      const resultRef = battleDb.ref(`battleSecrets/${roomCode}/${round}/results/${uid}`);
+      const resultTxn = await resultRef.transaction((current) => current || ({
+        idx: Number.isInteger(chosenIndex) ? chosenIndex : -1,
+        correct,
+        timedOut,
+        earned,
+        speedBonus,
+        multiplier: getBattleStreakMultiplier(streak),
+        streak,
+        maxStreak: Math.max(Number(player.maxStreak) || 0, streak),
+        eliminated: !correct && room.paceMode === 'sudden_death'
+      }));
+      const result = resultTxn.snapshot && resultTxn.snapshot.val();
+      if (!result) continue;
+
+      const playerRef = battleDb.ref(`public/battles/${roomCode}/players/${uid}`);
+      const playerTxn = await playerRef.transaction((current) => {
+        if (!current || Number(current.processedRound) >= round) return;
+        current.score = (Number(current.score) || 0) + (Number(result.earned) || 0);
+        current.streak = Number(result.streak) || 0;
+        current.maxStreak = Math.max(Number(current.maxStreak) || 0, Number(result.maxStreak) || 0);
+        current.eliminated = !!result.eliminated;
+        current.processedRound = round;
+        return current;
+      });
+      if (playerTxn.committed) processed++;
+    }
+
+    return res.json({ ok: true, roomCode, round, processed, pending, roundExpired });
+  } catch (err) {
+    console.error('[battle/process-round]', err && err.message ? err.message : err);
+    return res.status(500).json({ ok: false, code: 'BATTLE_SCORING_FAILED', error: 'تعذر اعتماد نتائج الجولة على الخادم.' });
+  }
+});
+
 // Ensure unknown /api/* paths always return structured JSON (never HTML fallback)
 app.use('/api', (req, res) => {
   res.status(404).json({ ok: false, code: 'API_NOT_FOUND', error: 'مسار API غير موجود.' });
@@ -2422,5 +2533,6 @@ module.exports = {
     if (process.env.NODE_ENV !== 'test') return;
     customTokenVerifier = typeof hooks.verifyIdToken === 'function' ? hooks.verifyIdToken : null;
     customRtdbFetcher = typeof hooks.fetchRtdbJson === 'function' ? hooks.fetchRtdbJson : null;
+    customBattleDatabase = hooks.battleDatabase || null;
   }
 };
