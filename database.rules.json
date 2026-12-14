@@ -156,11 +156,11 @@
       "battles": {
         "$roomCode": {
           ".read": "auth != null",
-          ".write": "auth != null && (data.child('hostUid').val() == auth.uid || (!data.exists() && newData.child('hostUid').val() == auth.uid))",
+          ".write": "auth != null && !data.exists() && newData.child('hostUid').val() == auth.uid",
           "players": {
             "$playerUid": {
-              ".write": "auth != null && (auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val() || (auth.uid == $playerUid && root.child('public').child('battles').child($roomCode).child('status').val() == 'waiting'))",
-              ".validate": "!newData.exists() || (newData.hasChildren(['name', 'score', 'team']) && ((auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()) || (!data.exists() && newData.child('score').val() == 0 && newData.child('processedRound').val() == 0) || (newData.child('score').val() == data.child('score').val() && newData.child('processedRound').val() == data.child('processedRound').val() && newData.child('streak').val() == data.child('streak').val() && newData.child('maxStreak').val() == data.child('maxStreak').val() && newData.child('eliminated').val() == data.child('eliminated').val())))",
+              ".write": "auth != null && ((auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val() && root.child('public').child('battles').child($roomCode).child('status').val() != 'playing') || (auth.uid == $playerUid && root.child('public').child('battles').child($roomCode).child('status').val() == 'waiting'))",
+              ".validate": "!newData.exists() || (newData.hasChildren(['name', 'score', 'team']) && ((!data.exists() && newData.child('score').val() == 0 && newData.child('processedRound').val() == 0) || (auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val() && root.child('public').child('battles').child($roomCode).child('status').val() != 'playing') || (newData.child('score').val() == data.child('score').val() && newData.child('processedRound').val() == data.child('processedRound').val() && newData.child('streak').val() == data.child('streak').val() && newData.child('maxStreak').val() == data.child('maxStreak').val() && newData.child('eliminated').val() == data.child('eliminated').val())))",
               "name": {
                 ".validate": "newData.isString() && newData.val().length <= 40"
               },
@@ -191,6 +191,48 @@
                 ".validate": "newData.isNumber() && newData.val() == root.child('public').child('battles').child($roomCode).child('round').val()"
               }
             }
+          },
+          "hostUid": {
+            ".validate": "newData.isString() && (!data.exists() ? newData.val() == auth.uid : newData.val() == data.val())"
+          },
+          "status": {
+            ".write": "auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()"
+          },
+          "round": {
+            ".write": "auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()"
+          },
+          "roundSec": {
+            ".write": "auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()"
+          },
+          "rounds": {
+            ".write": "auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()"
+          },
+          "domain": {
+            ".write": "auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()"
+          },
+          "customTopic": {
+            ".write": "auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()"
+          },
+          "difficulty": {
+            ".write": "auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()"
+          },
+          "paceMode": {
+            ".write": "auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()"
+          },
+          "roundEndsAt": {
+            ".write": "auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()"
+          },
+          "question": {
+            ".write": "auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()"
+          },
+          "answersClosed": {
+            ".write": "auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()"
+          },
+          "roundResults": {
+            ".write": "auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()"
+          },
+          "maxPlayers": {
+            ".write": "auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val() && root.child('public').child('battles').child($roomCode).child('status').val() == 'waiting'"
           }
         }
       },
