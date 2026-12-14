@@ -61,6 +61,7 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     assert.match(examResultWrite, /auth\.uid == \$studentUid/);
     assert.match(examResultWrite, /data\.child\('gradedByTeacher'\)\.val\(\) != true/);
     assert.match(examResultWrite, /root\.child\('teachers'\)\.child\(auth\.uid\)\.exists\(\)/);
+    assert.match(rules.userExamResults['$studentUid']['$exerciseId']['.validate'], /gradedByTeacher.*root\.child\('teachers'\)/, 'students cannot mark their own results as teacher-graded');
 
     // Private per-user paths
     assert.equal(rules.userNotes['$uid']['.read'], 'auth != null && auth.uid == $uid');
