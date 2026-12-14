@@ -404,3 +404,20 @@ test('Security Audit: study room writes are scoped to own member record and auth
     const app = fs.readFileSync(path.resolve(__dirname, '../app.js'), 'utf8');
     assert.match(app, /senderUid: \(window.getCurrentUid \? window.getCurrentUid\(\) : ''\)/);
 });
+
+
+test('Security Audit: public profiles reject unapproved fields to prevent accidental private data exposure', () => {
+    const rules = loadRules();
+    const profile = rules.publicProfiles['$uid'];
+    assert.equal(profile['.read'], true, 'public profile lookup remains available');
+    assert.equal(profile['.write'], 'auth != null && auth.uid == $uid', 'only the owner may write profile data');
+    assert.deepEqual(profile['$other'], { '.validate': false }, 'unknown profile fields must be rejected');
+    const app = fs.readFileSync(path.resolve(__dirname, '../app.js'), 'utf8');
+    const auth = fs.readFileSync(path.resolve(__dirname, '../firebase-auth.js'), 'utf8');
+    const profileJs = fs.readFileSync(path.resolve(__dirname, '../profile.js'), 'utf8');
+    for (const field of ['username', 'name', 'studentId', 'online', 'lastSeen']) {
+        assert.match(app, new RegExp('publicProfiles\\\\/[^\\\\n]*' + field), 'app profile fields stay within the public schema');
+    }
+    assert.match(auth, /publicProfiles\\/' + uid + '\\)\\.set\\(\\{ username, studentId, online: true \\}\\)/);
+    assert.match(profileJs, /publicProfiles\\/' + uid + '\\/' + 'avatar/);
+});
