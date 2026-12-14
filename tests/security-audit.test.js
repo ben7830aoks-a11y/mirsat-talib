@@ -423,3 +423,18 @@ test('Security Audit: public profiles reject unapproved fields to prevent accide
     assert.ok(auth.includes("publicProfiles/' + uid).set({ username, studentId, online: true })"));
     assert.ok(profileJs.includes("publicProfiles/' + uid() + '/avatar').set(chosenAvatar)"));
 });
+
+
+test('Security Audit: public profiles expose only the intended public username and users cannot self-promote', () => {
+    const rules = loadRules();
+
+    assert.equal(rules.publicProfiles['.read'], true, 'public profile lookup remains available');
+    assert.equal(rules.publicProfiles['$uid']['.write'], 'auth != null && auth.uid == $uid');
+    assert.equal(rules.publicProfiles['$uid']['.validate'], "newData.hasChildren(['username'])");
+    assert.equal(rules.publicProfiles['$uid']['$other']['.validate'], false, 'unknown profile fields are rejected');
+
+    const userRule = rules.users['$uid']['.validate'];
+    assert.match(userRule, /newData.child('role').val() != 'teacher'/, 'users cannot assign themselves teacher role');
+    assert.match(userRule, /newData.child('role').val() != 'admin'/, 'users cannot assign themselves admin role');
+    assert.match(userRule, /data.child('role').val() == newData.child('role').val()/, 'existing role cannot be escalated by changing profile');
+});
