@@ -44,6 +44,8 @@
     let hostAdvanceLock = false;
     const hostProcessedAnswers = new Set();
     const multiplayerFeedbackRounds = new Set();
+    let hostAnswerProcessing = null;
+    const revealingRounds = new Set();
     let soundEnabled = true;
     let lobbyTab = 'create';
 
@@ -1328,7 +1330,7 @@
         }
     }
 
-    async function processHostRoundAnswers() {
+    async function processHostRoundAnswersInternal() {
         if (!lastRoom || !isHost() || localMode || lastRoom.status !== 'playing') return;
         const d = db();
         const round = Number(lastRoom.round) || 0;
@@ -1390,10 +1392,22 @@
         }
     }
 
+    async function processHostRoundAnswers() {
+        if (hostAnswerProcessing) return hostAnswerProcessing;
+        hostAnswerProcessing = processHostRoundAnswersInternal();
+        try {
+            await hostAnswerProcessing;
+        } finally {
+            hostAnswerProcessing = null;
+        }
+    }
+
     async function revealCurrentRound() {
-        if (!lastRoom || !isHost() || localMode || !lastRoom.question || lastRoom.question.revealed) return;
+        if (!lastRoom || !isHost() || localMode || !lastRoom.question || lastRoom.question.revealed) return false;
         const d = db();
         const round = Number(lastRoom.round) || 0;
+        if (revealingRounds.has(round)) return false;
+        revealingRounds.add(round);
         try {
             const secretSnap = await d.ref(`battleSecrets/${roomCode}/${round}`).get();
             const secret = secretSnap.val() || {};
@@ -1412,8 +1426,12 @@
                 explanation: secret.explanation || '',
                 revealed: true
             });
+            return true;
         } catch (err) {
             status('تعذر إظهار نتيجة الجولة: ' + errText(err), true);
+            return false;
+        } finally {
+            revealingRounds.delete(round);
         }
     }
 
@@ -1432,7 +1450,10 @@
 
         const allDone = activePlayers.length > 0 && answered >= activePlayers.length;
         const timeUp = now >= (lastRoom.roundEndsAt || 0);
-        if (allDone || timeUp) await revealCurrentRound();
+        if (allDone || timeUp) {
+            const revealed = lastRoom.question && lastRoom.question.revealed ? true : await revealCurrentRound();
+            if (!revealed) return;
+        }
         if ((allDone || timeUp) && !autoAdvanceTimer && explanationOpenedRound !== r) {
             autoAdvanceTimer = setTimeout(() => {
                 if (explanationOpenedRound !== r) advanceRoundOrFinish();
