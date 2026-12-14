@@ -1435,6 +1435,12 @@
 
     async function recordPlayerOutcome(idx, timedOut) {
         if (!lastRoom || lastRoom.status !== 'playing' || lastRoom.answersClosed || (lastRoom.question && lastRoom.question.revealed)) return;
+        // Reject a late manual tap locally; the server scores submitted answers using its
+        // own receipt timestamp to avoid host-device clock drift causing false zeroes.
+        if (!timedOut && Date.now() > getEffectiveRoundEndsAt()) {
+            status('انتهى وقت الإجابة لهذه الجولة.', true);
+            return;
+        }
         const r = lastRoom.round;
         if (answeredRound === r) return;
         answeredRound = r;
