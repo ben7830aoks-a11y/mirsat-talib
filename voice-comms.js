@@ -230,8 +230,11 @@
             if (!msg || !msg.type) return;
 
             if (msg.type === 'ws:welcome') {
+                // ws.onopen already sends the initial Firebase ID token.
+                // Sending it again on the welcome frame races the first auth
+                // request and can trigger ALREADY_AUTHENTICATED, which then
+                // incorrectly flips wsAuthed back to false and blocks call rings.
                 wsPeerId = msg.peerId || '';
-                await authenticateWsSocket(false);
                 return;
             }
             if (msg.type === 'ws:authed') {
