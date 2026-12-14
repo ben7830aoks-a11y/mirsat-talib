@@ -73,13 +73,14 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
 
     const battleRule = rules.public.battles['$roomCode'];
     const battleAnswerRule = rules.battleAnswers['$roomCode']['$round']['$uid'];
-    assert.match(battleRule['.write'], /data\.child\('hostUid'\)\.val\(\) == auth\.uid/, 'only the host may update the battle room root');
+    assert.match(battleRule['.write'], /!data\.exists\(\).*newData\.child\('hostUid'\)/, 'battle room root write is create-only; updates must use scoped child rules');
     assert.doesNotMatch(battleRule['.write'], /^auth != null$/, 'battle room root must not allow any authenticated user to write');
     assert.match(battleRule.players['$playerUid']['.write'], /auth\.uid == \$playerUid/, 'players may write only their own player node');
-    assert.match(battleRule.players['$playerUid']['.validate'], /newData\.child\('score'\)\.val\(\) == data\.child\('score'\)\.val\(\)/, 'players cannot change their own score');
+    assert.match(battleRule.players['$playerUid']['.validate'], /newData\.child\('score'\)\.val\(\) == data\.child\('score'\)\.val\(\)/, 'clients cannot change score while a match is active');
+    assert.doesNotMatch(battleRule['.write'], /^auth != null && \(data/, 'battle root must not grant host a cascading write permission');
     assert.match(battleRule.players['$playerUid']['.validate'], /newData\.child\('processedRound'\)\.val\(\) == data\.child\('processedRound'\)\.val\(\)/, 'players cannot mark their own answers as processed');
     assert.match(battleRule.players['$playerUid']['.validate'], /newData\.child\('streak'\)\.val\(\) == data\.child\('streak'\)\.val\(\)/, 'players cannot forge streak statistics');
-    assert.match(battleRule.players['$playerUid']['.write'], /hostUid/, 'host may apply verified round results');
+    assert.match(battleRule.players['$playerUid']['.write'], /status.*!= 'playing'/, 'host may only update player profile/stats outside an active match');
     assert.match(battleRule.players['$playerUid']['.write'], /status.*waiting/, 'new players may join only while the room is waiting');
     assert.match(battleAnswerRule['.write'], /auth\.uid == \$uid/, 'players may write only their own private answer node');
     assert.match(battleAnswerRule['.write'], /!data\.exists\(\)/, 'a player cannot overwrite an answer already submitted for the round');
