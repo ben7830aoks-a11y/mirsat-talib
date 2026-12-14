@@ -2044,6 +2044,16 @@ wss.on('connection', (ws) => {
     if (!msg || typeof msg.type !== 'string') return;
 
     if (msg.type === 'ws:auth') {
+      // A live socket identity is immutable. Re-authenticating an established
+      // peer could leave stale room membership attached to a different UID.
+      if (clientState.authenticated) {
+        sendJson(ws, {
+          type: 'ws:auth-error',
+          code: 'ALREADY_AUTHENTICATED',
+          error: 'تم توثيق هذا الاتصال مسبقاً؛ افتح اتصالاً جديداً لتبديل الحساب.'
+        });
+        return;
+      }
       try {
         const profile = await authenticateWsClient(clientState, msg.token);
         sendJson(ws, {
