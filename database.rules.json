@@ -159,14 +159,35 @@
           ".write": "auth != null && (data.child('hostUid').val() == auth.uid || (!data.exists() && newData.child('hostUid').val() == auth.uid))",
           "players": {
             "$playerUid": {
-              ".write": "auth != null && (auth.uid == $playerUid || auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val())",
-              ".validate": "!newData.exists() || (newData.hasChildren(['name', 'score', 'team']) && ((auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()) || (!data.exists() && newData.child('score').val() == 0 && newData.child('processedRound').val() == 0) || (newData.child('score').val() == data.child('score').val() && newData.child('processedRound').val() == data.child('processedRound').val() && newData.child('streak').val() == data.child('streak').val() && newData.child('maxStreak').val() == data.child('maxStreak').val() && newData.child('eliminated').val() == data.child('eliminated').val())))"
+              ".write": "auth != null && (auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val() || (auth.uid == $playerUid && (data.exists() || (root.child('public').child('battles').child($roomCode).child('status').val() == 'waiting' && root.child('public').child('battles').child($roomCode).child('players').numChildren() < root.child('public').child('battles').child($roomCode).child('maxPlayers').val()))))",
+              ".validate": "!newData.exists() || (newData.hasChildren(['name', 'score', 'team']) && ((auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()) || (!data.exists() && newData.child('score').val() == 0 && newData.child('processedRound').val() == 0) || (newData.child('score').val() == data.child('score').val() && newData.child('processedRound').val() == data.child('processedRound').val() && newData.child('streak').val() == data.child('streak').val() && newData.child('maxStreak').val() == data.child('maxStreak').val() && newData.child('eliminated').val() == data.child('eliminated').val())))",
+              "name": {
+                ".validate": "newData.isString() && newData.val().length <= 40"
+              },
+              "score": {
+                ".validate": "newData.isNumber() && newData.val() >= 0"
+              },
+              "team": {
+                ".validate": "newData.val() == 'A' || newData.val() == 'B'"
+              },
+              "streak": {
+                ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+              },
+              "maxStreak": {
+                ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+              },
+              "processedRound": {
+                ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+              },
+              "eliminated": {
+                ".validate": "!newData.exists() || newData.isBoolean()"
+              }
             }
           },
           "answers": {
             "$round": {
               "$playerUid": {
-                ".write": "auth != null && !data.exists() && root.child('public').child('battles').child($roomCode).child('status').val() == 'playing' && (auth.uid == $playerUid || (auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val() && $playerUid == 'bot_ai'))",
+                ".write": "auth != null && !data.exists() && root.child('public').child('battles').child($roomCode).child('status').val() == 'playing' && root.child('public').child('battles').child($roomCode).child('players').child($playerUid).exists() && root.child('public').child('battles').child($roomCode).child('players').child($playerUid).child('eliminated').val() != true && (auth.uid == $playerUid || (auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val() && $playerUid == 'bot_ai'))",
                 ".validate": "!newData.exists() || (newData.hasChildren(['idx', 'at']) && newData.child('idx').isNumber() && newData.child('idx').val() >= -1 && newData.child('idx').val() <= 10 && newData.child('at').isNumber() && newData.child('at').val() >= now - 5000 && newData.child('at').val() <= now + 5000 && !newData.hasChild('correct') && !newData.hasChild('earned'))"
               }
             }
