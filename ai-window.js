@@ -195,11 +195,23 @@
         const ctx = getStudentContext();
         const sys = ctx ? (SYSTEM + '\n\n' + ctx) : SYSTEM;
 
+        let streamBubble = null;
+        let streamBody = null;
         try {
             const aiOptions = {
                 taskProfile: 'teacher_assistant',
                 systemInstruction: sys,
-                history: history.slice(-10)
+                history: history.slice(-10),
+                onChunk: (delta, accumulated) => {
+                    if (thinking) { thinking.remove(); thinking = null; }
+                    if (!streamBubble) {
+                        streamBubble = bubble('المساعد', '', false);
+                        streamBody = streamBubble ? streamBubble.querySelector('span') : null;
+                    }
+                    if (streamBody) {
+                        streamBody.innerHTML = toSafeHtml(accumulated);
+                    }
+                }
             };
             if (currentImages.length) {
                 aiOptions.images = currentImages.map(img => ({
@@ -215,7 +227,45 @@
             if (history.length > 20) history.splice(0, history.length - 20);
             lastFailedQuery = '';
 
-            bubble('المساعد', toSafeHtml(cleanReply), false, cleanReply);
+            if (!streamBubble) {
+                bubble('المساعد', toSafeHtml(cleanReply), false, cleanReply);
+            } else if (streamBody) {
+                streamBody.innerHTML = toSafeHtml(cleanReply);
+                if (cleanReply) {
+                    const acts = document.createElement('div');
+                    acts.className = 'ai-reply-actions';
+
+                    const saveBtn = document.createElement('button');
+                    saveBtn.type = 'button';
+                    saveBtn.className = 'ai-reply-btn';
+                    saveBtn.textContent = '📝 أضف للملاحظة';
+                    saveBtn.onclick = () => {
+                        if (typeof sendTextToActiveNote === 'function') {
+                            sendTextToActiveNote(cleanReply, 'رد المساعد الذكي');
+                        }
+                    };
+
+                    const copyBtn = document.createElement('button');
+                    copyBtn.type = 'button';
+                    copyBtn.className = 'ai-reply-btn';
+                    copyBtn.textContent = '📋 نسخ';
+                    copyBtn.onclick = () => {
+                        if (typeof copyTextToClipboard === 'function') copyTextToClipboard(cleanReply, 'تم نسخ الرد 📋');
+                        else navigator.clipboard?.writeText(cleanReply).catch(() => {});
+                    };
+
+                    const speakBtn = document.createElement('button');
+                    speakBtn.type = 'button';
+                    speakBtn.className = 'ai-reply-btn';
+                    speakBtn.textContent = '🔊 استماع';
+                    speakBtn.onclick = () => {
+                        if (window.Platform && window.Platform.speakText) window.Platform.speakText(cleanReply);
+                    };
+
+                    acts.append(saveBtn, copyBtn, speakBtn);
+                    streamBubble.appendChild(acts);
+                }
+            }
         } catch (err) {
             console.warn('[ai-window]', err && err.message ? err.message : err);
             if (thinking) thinking.remove();

@@ -89,18 +89,55 @@
         setBotState('bot-thinking');
         const thinking = chatBox()?.lastElementChild;
 
+        let streamDiv = null;
+        let streamBody = null;
         const prompt = `${currentContext()}\n\nسؤال الطالب:\n${q}`.slice(0, MAX_PROMPT);
         try {
             const reply = await window.Platform.askAi(prompt, {
                 systemInstruction: SYSTEM,
-                taskProfile: 'teacher_assistant'
+                taskProfile: 'teacher_assistant',
+                onChunk: (delta, accumulated) => {
+                    if (thinking) { thinking.remove(); thinking = null; }
+                    if (!streamDiv) {
+                        appendMsg('المساعد', '', false);
+                        const box = chatBox();
+                        streamDiv = box ? box.lastElementChild : null;
+                        streamBody = streamDiv ? streamDiv.querySelector('span') : null;
+                    }
+                    if (streamBody) {
+                        streamBody.innerHTML = (window.Platform && typeof window.Platform.markdownToSafeHtml === 'function')
+                            ? window.Platform.markdownToSafeHtml(accumulated)
+                            : String(accumulated).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+                    }
+                }
             });
             const clean = String(reply || '').trim() || 'لم يصل رد.';
             const html = (window.Platform && typeof window.Platform.markdownToSafeHtml === 'function')
                 ? window.Platform.markdownToSafeHtml(clean)
                 : String(clean).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-            if (thinking) thinking.remove();
-            appendMsg('المساعد', html, false, clean);
+            if (thinking) { thinking.remove(); thinking = null; }
+            if (!streamDiv) {
+                appendMsg('المساعد', html, false, clean);
+            } else if (streamBody) {
+                streamBody.innerHTML = html;
+                if (clean && !streamDiv.querySelector('.ai-reply-actions')) {
+                    const acts = document.createElement('div');
+                    acts.className = 'ai-reply-actions';
+                    const saveBtn = document.createElement('button');
+                    saveBtn.type = 'button';
+                    saveBtn.className = 'ai-reply-btn';
+                    saveBtn.textContent = '📝 حفظ';
+                    saveBtn.onclick = () => typeof sendTextToActiveNote === 'function' && sendTextToActiveNote(clean, 'رد المعلم الذكي');
+                    const speakBtn = document.createElement('button');
+                    speakBtn.type = 'button';
+                    speakBtn.className = 'ai-reply-btn';
+                    speakBtn.textContent = '🔊';
+                    speakBtn.title = 'استماع للرد';
+                    speakBtn.onclick = () => window.Platform && window.Platform.speakText && window.Platform.speakText(clean);
+                    acts.append(saveBtn, speakBtn);
+                    streamDiv.appendChild(acts);
+                }
+            }
             setBotState('bot-speaking', 2600);
             setTimeout(() => setBotState('bot-nod', 1400), 600);
         } catch (err) {

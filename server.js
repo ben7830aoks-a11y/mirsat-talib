@@ -558,7 +558,7 @@ async function callNvidiaNemotron({ prompt, systemPrompt, taskProfile, history, 
   throw lastErr || new Error('NVIDIA NIM models unavailable');
 }
 
-async function callGeminiFallback({ prompt, systemPrompt, history, images }) {
+async function callGeminiFallback({ prompt, systemPrompt, history, images, stream, res }) {
   const ai = getAiClient();
   if (!ai) {
     throw new Error('Neither NVIDIA_API_KEY nor GEMINI_API_KEY is configured on the server.');
@@ -590,11 +590,41 @@ async function callGeminiFallback({ prompt, systemPrompt, history, images }) {
   }
   contents.push({ role: 'user', parts: userParts });
 
-  const model = process.env.AI_MODEL || 'gemini-4-hydrogen';
+  const model = process.env.AI_MODEL || 'gemini-2.5-flash-lite';
+  const config = {
+    systemInstruction: systemPrompt,
+    maxOutputTokens: 2500,
+    thinkingConfig: { includeThoughts: false }
+  };
+
+  if (stream && res) {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+
+    const streamResponse = await ai.models.generateContentStream({
+      model,
+      contents,
+      config
+    });
+
+    let fullText = '';
+    for await (const chunk of streamResponse) {
+      const chunkText = chunk.text || '';
+      if (chunkText) {
+        fullText += chunkText;
+        res.write(`data: ${JSON.stringify({ text: chunkText })}\n\n`);
+      }
+    }
+    res.write('data: [DONE]\n\n');
+    res.end();
+    return { text: fullText, provider: 'gemini-fallback-stream', model };
+  }
+
   const response = await ai.models.generateContent({
     model,
     contents,
-    config: systemPrompt ? { systemInstruction: systemPrompt } : undefined
+    config
   });
 
   const text = String(response.text || '').trim();
@@ -717,14 +747,18 @@ app.post('/api/ai-proxy', requireFirebaseAuth, aiRateLimiter, async (req, res) =
   }
 
   // 2. Secondary Engine: Gemini Fallback (only when GEMINI_API_KEY is configured)
+  const isStreamingRequested = req.headers.accept && req.headers.accept.includes('text/event-stream');
   if (geminiConfigured) {
     try {
       const result = await callGeminiFallback({
         prompt,
         systemPrompt,
         history,
-        images
+        images,
+        stream: isStreamingRequested,
+        res: isStreamingRequested ? res : undefined
       });
+      if (isStreamingRequested) return;
       return res.json({
         ok: true,
         text: result.text,
@@ -734,6 +768,10 @@ app.post('/api/ai-proxy', requireFirebaseAuth, aiRateLimiter, async (req, res) =
         notice: !nvidiaKey ? 'يعمل بالمزود الاحتياطي (NVIDIA_API_KEY غير مضبوط)' : 'تم الانتقال تلقائياً للمزود الاحتياطي'
       });
     } catch (fallbackErr) {
+      if (isStreamingRequested) {
+        try { res.write(`data: ${JSON.stringify({ error: fallbackErr.message || 'Stream error' })}\n\n`); res.end(); } catch (_) {}
+        return;
+      }
       console.warn('[ai-service: all providers failed]', fallbackErr && fallbackErr.message ? fallbackErr.message : fallbackErr);
       const formatted = formatAiError(fallbackErr);
       return res.status(formatted.status).json({

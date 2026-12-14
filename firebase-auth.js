@@ -424,4 +424,9 @@
             }
         });
     }
+
+    // Lightweight warm-up ping to eliminate cold-start delays on startup
+    try {
+        fetch('/api/images/health', { method: 'GET' }).catch(() => {});
+    } catch (_) {}
 })();

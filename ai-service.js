@@ -197,20 +197,56 @@
         return headers;
     }
 
-    async function postToAiProxy(payload, headers, signal, timeoutMs) {
+    async function postToAiProxy(payload, headers, signal, timeoutMs, onChunk) {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
         try {
             const init = {
                 method: 'POST',
-                headers,
+                headers: {
+                    ...headers,
+                    ...(onChunk ? { 'Accept': 'text/event-stream' } : {})
+                },
                 body: JSON.stringify(payload),
                 signal: signal || controller.signal
             };
             if (!/^https?:\/\//i.test(PROXY_URL)) {
                 init.credentials = 'same-origin';
             }
-            return await fetch(PROXY_URL, init);
+            const res = await fetch(PROXY_URL, init);
+            if (onChunk && res.ok && (res.headers.get('content-type') || '').includes('text/event-stream') && res.body && typeof res.body.getReader === 'function') {
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = '';
+                let fullText = '';
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    buffer += decoder.decode(value, { stream: true });
+                    const lines = buffer.split('\n');
+                    buffer = lines.pop() || '';
+                    for (const line of lines) {
+                        const trimmed = line.trim();
+                        if (!trimmed.startsWith('data:')) continue;
+                        const dataStr = trimmed.slice(5).trim();
+                        if (dataStr === '[DONE]') continue;
+                        try {
+                            const parsed = JSON.parse(dataStr);
+                            if (parsed.text) {
+                                fullText += parsed.text;
+                                onChunk(parsed.text, fullText);
+                            }
+                        } catch (_) {}
+                    }
+                }
+                return {
+                    ok: true,
+                    status: 200,
+                    headers: res.headers,
+                    text: async () => JSON.stringify({ ok: true, text: fullText })
+                };
+            }
+            return res;
         } finally {
             clearTimeout(timeoutId);
         }
@@ -256,7 +292,7 @@
                 }
             }
 
-            let res = await postToAiProxy(payload, headers, options.signal, timeoutMs);
+            let res = await postToAiProxy(payload, headers, options.signal, timeoutMs, options.onChunk);
 
             const contentType = () => (res.headers && typeof res.headers.get === 'function'
                 ? String(res.headers.get('content-type') || '').toLowerCase()
@@ -276,7 +312,7 @@
             if (res.status === 401 && (!data || data.code !== 'INVALID_API_KEY')) {
                 const refreshedHeaders = await buildAiAuthHeaders(true);
                 if (refreshedHeaders['Authorization']) {
-                    res = await postToAiProxy(payload, refreshedHeaders, options.signal, timeoutMs);
+                    res = await postToAiProxy(payload, refreshedHeaders, options.signal, timeoutMs, options.onChunk);
                     rawText = await res.text().catch(() => '');
                     data = null;
                     if (rawText) {

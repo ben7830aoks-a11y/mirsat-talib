@@ -323,28 +323,44 @@
         return `ssp_battle_cache_${domain}_${difficulty}_${encodeURIComponent(String(customTopic || '').trim())}`;
     }
 
-    function loadCachedQuestions(domain, difficulty, customTopic) {
+    async function loadCachedQuestions(domain, difficulty, customTopic) {
+        let items = [];
         try {
             const raw = localStorage.getItem(getCacheKey(domain, difficulty, customTopic));
             const parsed = raw ? JSON.parse(raw) : [];
-            return Array.isArray(parsed) ? parsed : [];
-        } catch (_) {
-            return [];
-        }
+            if (Array.isArray(parsed)) items = parsed;
+        } catch (_) {}
+        try {
+            const uid = me();
+            const dbRef = db();
+            if (uid && dbRef && uid !== 'local_player') {
+                const snap = await dbRef.ref(`users/${uid}/battleCache/${domain}_${difficulty}`).get();
+                if (snap.exists() && Array.isArray(snap.val())) {
+                    const remoteItems = snap.val();
+                    items = [...items, ...remoteItems];
+                }
+            }
+        } catch (_) {}
+        return items;
     }
 
-    function saveCachedQuestions(domain, difficulty, customTopic, items) {
+    async function saveCachedQuestions(domain, difficulty, customTopic, items) {
         try {
-            const existing = loadCachedQuestions(domain, difficulty, customTopic);
-            const combined = [...items, ...existing].slice(0, 30);
+            const existing = await loadCachedQuestions(domain, difficulty, customTopic);
+            const combined = [...items, ...existing].slice(0, 40);
             localStorage.setItem(getCacheKey(domain, difficulty, customTopic), JSON.stringify(combined));
+            const uid = me();
+            const dbRef = db();
+            if (uid && dbRef && uid !== 'local_player') {
+                dbRef.ref(`users/${uid}/battleCache/${domain}_${difficulty}`).set(combined.slice(0, 20)).catch(() => {});
+            }
         } catch (_) {}
     }
 
     async function preFetchBattleQuestions(domain, difficulty, customTopic) {
         const wantAi = ($('ar2AiGenerateToggle') && $('ar2AiGenerateToggle').checked) || domain === 'ai_note' || domain === 'custom_topic';
         if (!wantAi || !window.Platform || !window.Platform.askAi) return;
-        const cached = loadCachedQuestions(domain, difficulty, customTopic);
+        const cached = await loadCachedQuestions(domain, difficulty, customTopic);
         if (cached.length >= 8) return;
 
         try {
@@ -456,7 +472,7 @@
         }
 
         // 1. Instant load from local cache if available (0ms delay)
-        const cached = loadCachedQuestions(domain, difficulty, customTopic);
+        const cached = await loadCachedQuestions(domain, difficulty, customTopic);
         if (cached.length >= count) {
             generatedDeck = cached.slice(0, count);
             preFetchBattleQuestions(domain, difficulty, customTopic);
