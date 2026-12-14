@@ -1,17 +1,39 @@
-مرساة طالب - الملفات الحالية
+مرساة طالب — Student Platform
 
-ارفع كل الملفات إلى جذر المستودع (بجانب index.html) بالأسماء نفسها.
+## المشروع
+تطبيق ويب تعليمي يعمل على GitHub Pages، مع Firebase Authentication وRealtime Database، وخدمات خلفية اختيارية للذكاء الاصطناعي والوسائط وغرف التعاون.
 
-احذف من المستودع:
-- win-auth.js
-- state-i18n_1.js و theme-layout_1.css و styles_1_1.css و sw.js القديمة إن وجدت كنسخ مكررة (لا تُحمَّل)
-- أي نسخة باسم win-img2vid_1.js أو win-notes_1.js أو win-social-study_1.js
+الموقع:
+https://ben7830aoks-a11y.github.io/mirsat-talib/
 
-قاعدة البيانات (Firebase Console > Realtime Database > Rules):
-- انسخ محتوى database.secure.rules.json ثم Publish.
+المستودع:
+https://github.com/ben7830aoks-a11y/mirsat-talib
 
-خادم الذكاء الاصطناعي:
-- ai-proxy-worker-reference.js نسخة مرجعية فقط. الخادم المنشور يعمل من مجلد ai-proxy-worker على جهازك.
+## التطوير والتحقق
+يتطلب Node.js حديثًا.
 
-الترتيب بعد الرفع:
-1. ملفات المستودع. 2. قواعد Firebase. 3. افتح الموقع بـ Ctrl+Shift+R.
+```bash
+npm ci
+npm run build
+npm test
+```
+
+- `npm run build` يفحص صياغة ملفات JavaScript ومراجع الأصول المحلية وmanifest.
+- `npm test` يشغّل اختبارات الأدوات والتدقيق الأمني وخادم HTTP/WebSocket.
+- يجرّب GitHub Actions البناء والاختبارات عند كل تحديث على `main`.
+
+## النشر
+- ملفات الواجهة تُنشر عبر GitHub Pages من إعدادات المستودع / Actions.
+- ملف `database.rules.json` هو النسخة المصدرية لقواعد Realtime Database. راجعها واطابقها مع وظائف التطبيق قبل نشرها يدويًا في Firebase Console. نجاح CI لا يعني أن القواعد نُشرت أو اختُبرت على قاعدة Firebase الحية.
+- `ai-proxy.js` مرجع Cloudflare Worker؛ يحتاج نشرًا مستقلًا وإضافة الأسرار والإعدادات المطلوبة في بيئة Worker. لا تضع مفاتيح مزود الذكاء الاصطناعي في ملفات الواجهة.
+- `server.js` خادم Express للميزات الخلفية؛ يحتاج استضافة Node.js وإعداد Firebase Admin credentials والأسرار المناسبة. GitHub Pages وحده لا يشغّل هذا الخادم.
+- واجهة رفع الوسائط تستخدم عنوان backend قابلًا للتهيئة، مع fallback مضبوط في `image-upload.js`. تحقق من أن الخادم المستخدم منشور ومحدّث قبل اختبار رفع الملفات.
+
+## قبل إعلان الجاهزية
+1. تأكد من نجاح آخر Node.js CI وPages workflow.
+2. راجع إعدادات Firebase Authentication ومزوّد تسجيل الدخول والبريد الإلكتروني.
+3. انشر قواعد Firebase بنفسك بعد مراجعتها واختبر تسجيل الدخول، التسجيل، الملف الشخصي، المحادثات، الاختبارات وميزات المعلم بحسابات مختلفة.
+4. تحقق من نشر Worker وخادم الوسائط وإعداد CORS والأسرار إذا كانت هذه الميزات مفعّلة.
+5. افتح الموقع على هاتف ومتصفح سطح المكتب، ثم حدّثه تحديثًا كاملًا لتجاوز cache قديم.
+
+**تنبيه:** اجتياز الاختبارات الآلية لا يثبت جاهزية الخدمات الخارجية أو إعدادات Firebase الإنتاجية؛ يلزم اختبار قبول فعلي بعد النشر.
