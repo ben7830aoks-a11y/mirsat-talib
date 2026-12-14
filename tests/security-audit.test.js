@@ -441,7 +441,7 @@ test('Security Audit: public profiles expose only the intended public username a
     assert.match(rules.publicProfiles['$uid'].studentId['.validate'], /matches\(\/\^\\d\{6\}\$\//, 'student ID must be six digits');
 
     const userRule = rules.users['$uid']['.validate'];
-    assert.match(userRule, /newData.child('role').val() != 'teacher'/, 'users cannot assign themselves teacher role');
-    assert.match(userRule, /newData.child('role').val() != 'admin'/, 'users cannot assign themselves admin role');
-    assert.match(userRule, /data.child('role').val() == newData.child('role').val()/, 'existing role cannot be escalated by changing profile');
+    assert.ok(userRule.includes("newData.child('role').val() != 'teacher'"), 'users cannot assign themselves teacher role');
+    assert.ok(userRule.includes("newData.child('role').val() != 'admin'"), 'users cannot assign themselves admin role');
+    assert.ok(userRule.includes("data.child('role').val() == newData.child('role').val()"), 'existing role cannot be escalated by changing profile');
 });
