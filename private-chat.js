@@ -807,14 +807,27 @@
         }
 
         try {
-            await d.ref('conversations/' + activeConvId).set({
-                type: 'direct',
-                createdBy: me(),
-                createdAt: firebase.database.ServerValue.TIMESTAMP,
-                members: { [me()]: true, [fUid]: true }
-            });
+            const conversationRef = d.ref('conversations/' + activeConvId);
+            const existingConversation = await conversationRef.once('value');
+            if (!existingConversation.exists()) {
+                // Create only if absent. A peer opening an existing DM must not
+                // overwrite its creator/members record and trigger RTDB permission_denied.
+                await conversationRef.set({
+                    type: 'direct',
+                    createdBy: me(),
+                    createdAt: firebase.database.ServerValue.TIMESTAMP,
+                    members: { [me()]: true, [fUid]: true }
+                });
+            } else {
+                const conversation = existingConversation.val() || {};
+                const members = conversation.members || {};
+                if (members[me()] !== true || members[fUid] !== true) {
+                    toast('المحادثة موجودة لكن عضويتها غير مكتملة؛ لا يمكن فتح الرسائل بأمان.', true);
+                    return;
+                }
+            }
         } catch (err) {
-            toast('تعذر تجهيز المحادثة للمكالمة والرسائل: ' + ((err && err.code) || 'خطأ'), true);
+            toast('تعذر تجهيز المحادثة للمكالمة والرسائل: ' + ((err && err.code) || err.message || 'خطأ'), true);
             return;
         }
 
