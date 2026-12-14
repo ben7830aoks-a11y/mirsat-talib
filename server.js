@@ -1155,6 +1155,9 @@ try {
 } catch (err) {
   console.error('[image-server] mkdir failed:', err && err.message ? err.message : err);
 }
+if (process.env.NODE_ENV === 'production' && !process.env.IMAGE_STORE_DIR) {
+  console.warn('[image-server] IMAGE_STORE_DIR is not configured; uploads use ephemeral OS temp storage and may be lost after restart/redeploy. Configure a persistent disk or external object storage.');
+}
 
 const PRIVATE_MEDIA_SCOPES = new Set(['notes', 'ocr', 'private', 'personal']);
 function isPrivateMediaScope(scope) {
@@ -1521,6 +1524,9 @@ try {
   fs.mkdirSync(VIDEO_STORE_DIR, { recursive: true });
 } catch (err) {
   console.error('[video-server] mkdir failed:', err && err.message ? err.message : err);
+}
+if (process.env.NODE_ENV === 'production' && !process.env.VIDEO_STORE_DIR) {
+  console.warn('[video-server] VIDEO_STORE_DIR is not configured; uploads use ephemeral OS temp storage and may be lost after restart/redeploy. Configure a persistent disk or external object storage.');
 }
 
 const videoIndex = new Map(); // id -> { id, mime, scope, ownerUid, createdAt, ext, size, fileName }
