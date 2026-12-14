@@ -1,3 +1,0 @@
-GitHub connector write test
-Created on 2026-12-14 in a separate test branch.
-This file is safe to delete after verification.
