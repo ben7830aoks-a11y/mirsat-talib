@@ -166,8 +166,8 @@
           "answers": {
             "$round": {
               "$playerUid": {
-                ".write": "auth != null && auth.uid == $playerUid && root.child('public').child('battles').child($roomCode).child('status').val() == 'playing'",
-                ".validate": "!newData.exists() || newData.hasChildren(['idx', 'correct', 'earned', 'at'])"
+                ".write": "auth != null && auth.uid == $playerUid && !data.exists() && root.child('public').child('battles').child($roomCode).child('status').val() == 'playing'",
+                ".validate": "!newData.exists() || (newData.hasChildren(['idx', 'correct', 'earned', 'at']) && newData.child('idx').isNumber() && newData.child('idx').val() >= 0 && newData.child('idx').val() <= 10 && newData.child('correct').isBoolean() && newData.child('earned').isNumber() && newData.child('earned').val() >= 0 && newData.child('at').isNumber())"
               }
             }
           }
