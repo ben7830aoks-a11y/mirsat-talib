@@ -23,8 +23,8 @@
     "studentIndex": {
       ".read": "auth != null",
       "$studentId": {
-        ".write": "auth != null && (!data.exists() && newData.val() === auth.uid)",
-        ".validate": "newData.isString() && newData.val() === auth.uid"
+        ".write": "auth != null && (!data.exists() && newData.val() == auth.uid)",
+        ".validate": "newData.isString() && newData.val() == auth.uid"
       }
     },
     "blocks": {
@@ -110,7 +110,7 @@
       "inviteResponses": {
         "$uid": {
           ".read": "auth != null && auth.uid == $uid",
-          ".write": "auth != null && (auth.uid == $uid || newData.child('senderUid').val() === auth.uid)"
+          ".write": "auth != null && (auth.uid == $uid || newData.child('senderUid').val() == auth.uid)"
         }
       },
       "studyRoom": {
