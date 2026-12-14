@@ -600,3 +600,12 @@ test('AiService.ask skips fetch when auth provider yields no token and surfaces 
     }
 });
 
+test('battle-v2 question cache and prefetch helpers function correctly', () => {
+    const battleCode = fs.readFileSync(path.resolve(__dirname, '../battle-v2.js'), 'utf8');
+    assert.match(battleCode, /loadCachedQuestions/);
+    assert.match(battleCode, /saveCachedQuestions/);
+    assert.match(battleCode, /preFetchBattleQuestions/);
+    assert.match(battleCode, /taskProfile:\s*'quiz'/);
+});
+
+

@@ -319,12 +319,75 @@
         }
     };
 
+    function getCacheKey(domain, difficulty, customTopic) {
+        return `ssp_battle_cache_${domain}_${difficulty}_${encodeURIComponent(String(customTopic || '').trim())}`;
+    }
+
+    function loadCachedQuestions(domain, difficulty, customTopic) {
+        try {
+            const raw = localStorage.getItem(getCacheKey(domain, difficulty, customTopic));
+            const parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed : [];
+        } catch (_) {
+            return [];
+        }
+    }
+
+    function saveCachedQuestions(domain, difficulty, customTopic, items) {
+        try {
+            const existing = loadCachedQuestions(domain, difficulty, customTopic);
+            const combined = [...items, ...existing].slice(0, 30);
+            localStorage.setItem(getCacheKey(domain, difficulty, customTopic), JSON.stringify(combined));
+        } catch (_) {}
+    }
+
+    async function preFetchBattleQuestions(domain, difficulty, customTopic) {
+        const wantAi = ($('ar2AiGenerateToggle') && $('ar2AiGenerateToggle').checked) || domain === 'ai_note' || domain === 'custom_topic';
+        if (!wantAi || !window.Platform || !window.Platform.askAi) return;
+        const cached = loadCachedQuestions(domain, difficulty, customTopic);
+        if (cached.length >= 8) return;
+
+        try {
+            let topicDesc = DOMAIN_LABELS[domain] || 'مختلط';
+            let sourceBlock = '';
+            if (domain === 'custom_topic') {
+                const ct = String(customTopic || ($('ar2CustomTopic') && $('ar2CustomTopic').value) || '').trim();
+                if (!ct) return;
+                topicDesc = ct;
+            } else if (domain === 'ai_note') {
+                const editor = $('wordRichEditor');
+                const noteText = (editor ? (editor.innerText || editor.textContent || '') : '').trim().slice(0, 4000);
+                if (!noteText || noteText.length < 25) return;
+                topicDesc = 'ملاحظات الطالب';
+                sourceBlock = `\n\nبناءً على النص الدراسي:\n${noteText}`;
+            }
+
+            const raw = await window.Platform.askAi(
+                `أنشئ 5 أسئلة اختيار من متعدد سريعة (4 خيارات قصيرة، index الصحيح، شرح من جملة واحدة) باللغة العربية في موضوع: «${topicDesc}». أعد JSON array فقط: [{"q":"...","options":["أ","ب","ج","د"],"answer":0,"explanation":"..."}]${sourceBlock}`,
+                { taskProfile: 'quiz', systemInstruction: 'أعد JSON array صالحة فقط.' }
+            );
+            const match = String(raw || '').match(/\[[\s\S]*\]/);
+            const parsed = match ? JSON.parse(match[0]) : [];
+            if (Array.isArray(parsed) && parsed.length) {
+                const valid = parsed
+                    .filter((x) => x && typeof x.q === 'string' && x.q.trim() && Array.isArray(x.options) && x.options.length === 4 && Number.isInteger(x.answer) && x.answer >= 0 && x.answer < 4)
+                    .map((x) => ({ domain: topicDesc, q: x.q.trim(), options: x.options.map(o => o.trim()), answer: x.answer, explanation: typeof x.explanation === 'string' ? x.explanation.trim() : '' }));
+                if (valid.length) {
+                    saveCachedQuestions(domain, difficulty, customTopic, valid);
+                }
+            }
+        } catch (_) {}
+    }
+
     window.ar2OnDomainChange = function () {
         const domain = ($('ar2Domain') && $('ar2Domain').value) || 'mixed';
+        const difficulty = ($('ar2Difficulty') && $('ar2Difficulty').value) || 'medium';
+        const customTopic = ($('ar2CustomTopic') && $('ar2CustomTopic').value) || '';
         $('ar2CustomTopicWrap')?.classList.toggle('hidden', domain !== 'custom_topic');
         if (domain === 'custom_topic') {
             setTimeout(() => $('ar2CustomTopic')?.focus(), 30);
         }
+        preFetchBattleQuestions(domain, difficulty, customTopic);
     };
 
     function getStreakMultiplier(streak) {
@@ -389,41 +452,39 @@
             const noteText = (editor ? (editor.innerText || editor.textContent || '') : '').trim().slice(0, 4000);
             if (!noteText || noteText.length < 25) return false;
             topicDesc = 'ملاحظات الطالب';
-            sourceBlock = `\n\nاعتماداً على هذا النص الدراسي:\n${noteText}`;
+            sourceBlock = `\n\nبناءً على النص الدراسي:\n${noteText}`;
         }
 
-        const diffDesc = difficulty === 'easy'
-            ? 'سهل ومباشر ومناسب للمراجعة السريعة'
-            : (difficulty === 'hard' ? 'صعب وتحليلي يتطلب فهماً عميقاً' : 'متوسط التحدي ومتنوع');
+        // 1. Instant load from local cache if available (0ms delay)
+        const cached = loadCachedQuestions(domain, difficulty, customTopic);
+        if (cached.length >= count) {
+            generatedDeck = cached.slice(0, count);
+            preFetchBattleQuestions(domain, difficulty, customTopic);
+            return true;
+        }
+        if (cached.length > 0) {
+            generatedDeck = cached.slice(0, count);
+            preFetchBattleQuestions(domain, difficulty, customTopic);
+            return true;
+        }
 
-        status('⏳ جاري توليد أسئلة ذكية بالـ AI حسب التخصص ومستوى الصعوبة...');
+        const diffDesc = difficulty === 'easy' ? 'سهل' : (difficulty === 'hard' ? 'صعب' : 'متوسط');
+        status('⏳ بدء المعركة السريعة وتحميل الأسئلة...');
         try {
             const raw = await window.Platform.askAi(
-                `أنشئ ${Math.min(10, Math.max(3, count))} أسئلة اختيار من متعدد (4 خيارات بالضبط لكل سؤال) باللغة العربية في موضوع: «${topicDesc}».
-مستوى الصعوبة المطلوب: ${diffDesc}.
-أعد النتيجة حصراً بصيغة JSON array صالحة بدون أي نص خارجي هكذا:
-[{"q":"نص السؤال","options":["خيار 1","خيار 2","خيار 3","خيار 4"],"answer":0,"explanation":"شرح موجز من جملتين لسبب صحة الإجابة"}]${sourceBlock}`,
-                {
-                    taskProfile: 'quiz',
-                    systemInstruction: 'أنت معلم خبير تصمم أسئلة مسابقات تعليمية دقيقة. أعد JSON array صالحة فقط باللغة العربية.'
-                }
+                `أنشئ ${Math.min(10, Math.max(3, count))} أسئلة اختيار من متعدد سريعة (4 خيارات قصيرة، index الصحيح، شرح من جملة واحدة) باللغة العربية في موضوع: «${topicDesc}» (${diffDesc}). أعد JSON array فقط: [{"q":"...","options":["أ","ب","ج","د"],"answer":0,"explanation":"..."}]${sourceBlock}`,
+                { taskProfile: 'quiz', systemInstruction: 'أعد JSON array صالحة فقط.' }
             );
             const match = String(raw || '').match(/\[[\s\S]*\]/);
             const parsed = match ? JSON.parse(match[0]) : [];
             if (Array.isArray(parsed) && parsed.length) {
                 generatedDeck = parsed
-                    .filter((x) => x && typeof x.q === 'string' && x.q.trim().length > 0
-                        && Array.isArray(x.options) && x.options.length === 4
-                        && x.options.every((option) => typeof option === 'string' && option.trim().length > 0)
-                        && Number.isInteger(x.answer) && x.answer >= 0 && x.answer < 4)
-                    .map((x) => ({
-                        domain: topicDesc,
-                        q: x.q.trim(),
-                        options: x.options.map((option) => option.trim()),
-                        answer: x.answer,
-                        explanation: typeof x.explanation === 'string' ? x.explanation.trim() : ''
-                    }));
-                return generatedDeck.length > 0;
+                    .filter((x) => x && typeof x.q === 'string' && x.q.trim() && Array.isArray(x.options) && x.options.length === 4 && Number.isInteger(x.answer) && x.answer >= 0 && x.answer < 4)
+                    .map((x) => ({ domain: topicDesc, q: x.q.trim(), options: x.options.map(o => o.trim()), answer: x.answer, explanation: typeof x.explanation === 'string' ? x.explanation.trim() : '' }));
+                if (generatedDeck.length) {
+                    saveCachedQuestions(domain, difficulty, customTopic, generatedDeck);
+                    return true;
+                }
             }
         } catch (_) {}
         return false;
@@ -2284,6 +2345,14 @@
             document.querySelectorAll('.main-section').forEach((s) => s.classList.add('hidden'));
             $('section-arena2')?.classList.remove('hidden');
         }
+        // Send lightweight warm-up ping to wake up Render backend cold start
+        try {
+            const backendBase = (typeof getBattleApiBase === 'function') ? getBattleApiBase() : '';
+            if (backendBase) {
+                fetch(backendBase + '/api/images/health', { method: 'GET' }).catch(() => {});
+            }
+        } catch (_) {}
+
         listenInvites();
         listenFriendsForInvite();
         bindArenaWs();
@@ -2293,6 +2362,9 @@
             listenRoom();
             joinArenaWsRoom();
         }
+        const domain = ($('ar2Domain') && $('ar2Domain').value) || 'mixed';
+        const difficulty = ($('ar2Difficulty') && $('ar2Difficulty').value) || 'medium';
+        preFetchBattleQuestions(domain, difficulty, '');
     };
 
     function resetArenaOnAuthChange() {
