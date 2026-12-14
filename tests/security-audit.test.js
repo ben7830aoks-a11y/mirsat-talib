@@ -441,7 +441,7 @@ test('Security Audit: study room writes are scoped to own member record and auth
 test('Security Audit: public profiles validate supported app fields and keep writes owner-only', () => {
     const rules = loadRules();
     const profile = rules.publicProfiles['$uid'];
-    assert.equal(rules.publicProfiles['.read'], true, 'public profile lookup remains available');
+    assert.equal(rules.publicProfiles['.read'], 'auth != null', 'only authenticated users may look up public profiles');
     assert.equal(profile['.write'], 'auth != null && auth.uid == $uid', 'only the owner may write profile data');
     for (const field of ['studentId', 'name', 'online', 'lastSeen', 'avatar', 'gender', 'createdAt']) {
         assert.ok(profile[field] && profile[field]['.validate'], 'public profile field must be validated: ' + field);
@@ -461,7 +461,7 @@ test('Security Audit: public profiles validate supported app fields and keep wri
 test('Security Audit: public profiles expose only the intended public username and users cannot self-promote', () => {
     const rules = loadRules();
 
-    assert.equal(rules.publicProfiles['.read'], true, 'public profile lookup remains available');
+    assert.equal(rules.publicProfiles['.read'], 'auth != null', 'only authenticated users may look up public profiles');
     assert.equal(rules.publicProfiles['$uid']['.write'], 'auth != null && auth.uid == $uid');
     assert.equal(rules.publicProfiles['$uid']['.validate'], "newData.hasChildren(['username'])");
     // Validate actual public profile fields the app syncs, without rejecting
