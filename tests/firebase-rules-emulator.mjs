@@ -64,6 +64,7 @@ try {
 
   await assertFails(get(ref(anonymous, 'publicProfiles/player-1')), 'anonymous users must not read public profile records');
   await assertSucceeds(get(ref(player, 'publicProfiles/player-1')), 'authenticated profile lookup must remain available');
+  await assertFails(set(ref(outsider, 'public/battles/ROOM01/players/outsider'), { name: 'Late joiner', score: 0, team: 'A', processedRound: 0 }), 'new players must not join after a match starts');
 
   await assertFails(set(ref(outsider, 'public/studyRoom/general-study-room/pomodoro'), { running: true }), 'non-members must not control room pomodoro');
   await assertSucceeds(set(ref(player, 'public/studyRoom/general-study-room/pomodoro'), { running: true }), 'room members must retain shared pomodoro access');
