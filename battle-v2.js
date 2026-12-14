@@ -45,6 +45,7 @@
     const hostProcessedAnswers = new Set();
     const multiplayerFeedbackRounds = new Set();
     let hostAnswerProcessing = null;
+    let hostExtraTimeProcessing = null;
     const revealingRounds = new Set();
     let soundEnabled = true;
     let lobbyTab = 'create';
@@ -1449,7 +1450,7 @@
         }
     }
 
-    async function applyHostExtraTimeRequests() {
+    async function applyHostExtraTimeRequestsInternal() {
         if (!lastRoom || !isHost() || localMode || lastRoom.status !== 'playing' || lastRoom.answersClosed) return;
         const d = db();
         const round = Number(lastRoom.round) || 0;
@@ -1466,6 +1467,16 @@
             updates[`public/battles/${roomCode}/roundEndsAt`] = (Number(room.roundEndsAt) || Date.now()) + 5000;
             updates[`battleSecrets/${roomCode}/${round}/extraTimeApplied/${uid}`] = true;
             await d.ref().update(updates);
+        }
+    }
+
+    async function applyHostExtraTimeRequests() {
+        if (hostExtraTimeProcessing) return hostExtraTimeProcessing;
+        hostExtraTimeProcessing = applyHostExtraTimeRequestsInternal();
+        try {
+            await hostExtraTimeProcessing;
+        } finally {
+            hostExtraTimeProcessing = null;
         }
     }
 
