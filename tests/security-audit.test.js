@@ -270,13 +270,14 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     assert.equal(battleState['public/battles/ROOMSECURE'].players.uid_alice.processedRound, 1);
     assert.ok(battleState['public/battles/ROOMSECURE'].players.uid_alice.score > 0);
     assert.equal(battleState['public/battles/ROOMSECURE'].players.uid_bob.score, 0);
+    const scoreAfterFirstRun = battleState['public/battles/ROOMSECURE'].players.uid_alice.score;
     const repeatBattleScore = await fetch(`${baseUrl}/api/battle/process-round`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${aliceToken}` },
         body: JSON.stringify({ roomCode: 'ROOMSECURE', round: 1 })
     });
     assert.equal(repeatBattleScore.status, 200);
-    assert.equal(battleState['public/battles/ROOMSECURE'].players.uid_alice.score, battleState['public/battles/ROOMSECURE'].players.uid_alice.score);
+    assert.equal(battleState['public/battles/ROOMSECURE'].players.uid_alice.score, scoreAfterFirstRun, 'reprocessing the same round must not award duplicate points');
 
     // 2. All media endpoints must reject unauthenticated requests with 401
     const png1x1 = Buffer.from([
