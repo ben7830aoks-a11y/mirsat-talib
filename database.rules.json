@@ -149,7 +149,7 @@
             }
           },
           "pomodoro": {
-            ".write": "auth != null"
+            ".write": "auth != null && root.child('public').child('studyRoom').child($channelId).child('members').child(auth.uid).exists()"
           }
         }
       },
