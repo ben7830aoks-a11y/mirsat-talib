@@ -1759,21 +1759,23 @@
     }
 
     async function processHostRoundAnswersInternal() {
-        if (!lastRoom || !isHost() || localMode || lastRoom.status !== 'playing') return;
+        if (!lastRoom || !isHost() || localMode || lastRoom.status !== 'playing') return null;
         try {
             const { response, payload } = await fetchBattleApi(
                 '/api/battle/process-round',
                 { roomCode, round: Number(lastRoom.round) }
             );
             if (!response.ok) {
-                if (payload.code === 'ROUND_NOT_ACTIVE') return;
+                if (payload.code === 'ROUND_NOT_ACTIVE') return null;
                 throw new Error(mapBattleApiError(payload.code, payload.error || 'تعذر اعتماد النتائج'));
             }
             if (payload.pending > 0 && payload.processed === 0 && battleNow() >= Number(lastRoom.roundEndsAt || 0)) {
                 status('جارٍ التحقق من إجابات الجولة على الخادم...');
             }
+            return payload;
         } catch (err) {
             status('تعذر اعتماد النتائج على الخادم: ' + errText(err), true);
+            return null;
         }
     }
 
@@ -1795,15 +1797,24 @@
         revealingRounds.add(round);
         try {
             await d.ref(`public/battles/${roomCode}`).update({ answersClosed: true });
-            // Allow Firebase answer writes and the trusted scoring transaction to settle
-            // before publishing the round result to every player.
-            await processHostRoundAnswers();
+            // Round end is the scoring checkpoint: let answer writes settle, then
+            // have the trusted server commit scores before publishing the results.
             await new Promise((resolve) => setTimeout(resolve, 2000));
-            // Re-run idempotent server scoring after the 2-second settle window,
-            // then read the freshest persisted result records.
-            await processHostRoundAnswers();
+            const scorePayload = await processHostRoundAnswers();
+            if (!scorePayload || scorePayload.pending > 0) {
+                status('جارٍ اعتماد نقاط الجولة على الخادم قبل عرض النتيجة...');
+                return false;
+            }
             const roomSnap = await d.ref(`public/battles/${roomCode}`).get();
             const roomData = roomSnap.val() || lastRoom;
+            const roundPlayers = roomData.players || {};
+            const scoringIncomplete = Object.values(roundPlayers).some((player) =>
+                player && !player.eliminated && Number(player.processedRound || 0) < round
+            );
+            if (scoringIncomplete) {
+                status('الخادم لم يكمل تحديث لوحة النقاط بعد، ستتم إعادة المحاولة تلقائياً...');
+                return false;
+            }
             const secretSnap = await d.ref(`battleSecrets/${roomCode}/${round}`).get();
             const secret = secretSnap.val() || {};
             if (!Number.isInteger(secret.answer)) return false;
