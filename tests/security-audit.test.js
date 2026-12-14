@@ -35,6 +35,7 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     // Private per-user paths
     assert.equal(rules.userNotes['$uid']['.read'], 'auth != null && auth.uid == $uid');
     assert.equal(rules.userNotes['$uid']['.write'], 'auth != null && auth.uid == $uid');
+    assert.equal(rules.users['$uid']['.read'], 'auth != null && auth.uid == $uid');
     assert.equal(rules.users['$uid']['.write'], 'auth != null && auth.uid == $uid');
     assert.equal(rules.notifications['$uid']['.read'], 'auth != null && auth.uid == $uid');
 });
