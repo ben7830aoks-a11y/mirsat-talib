@@ -53,7 +53,8 @@ try {
             question: { q: 'Sample question', options: ['A', 'B', 'C', 'D'], revealed: false },
             players: {
               'host-1': { name: 'Host', score: 0, team: 'A', streak: 0, maxStreak: 0, processedRound: 0, eliminated: false },
-              'player-1': { name: 'Player', score: 0, team: 'B', streak: 0, maxStreak: 0, processedRound: 0, eliminated: false }
+              'player-1': { name: 'Player', score: 0, team: 'B', streak: 0, maxStreak: 0, processedRound: 0, eliminated: false },
+              'bot_ai': { name: 'AI Bot', score: 0, team: 'B', streak: 0, maxStreak: 0, processedRound: 0, eliminated: false, isBot: true }
             },
             answers: {}
           },
