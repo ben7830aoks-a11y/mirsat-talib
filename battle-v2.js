@@ -47,6 +47,7 @@
     let hostAnswerProcessing = null;
     let hostExtraTimeProcessing = null;
     const revealingRounds = new Set();
+    const botAnswerScheduled = new Set();
     let soundEnabled = true;
     let lobbyTab = 'create';
 
@@ -375,6 +376,7 @@
 
     function resetMatchClientState() {
         hostProcessedAnswers.clear();
+        botAnswerScheduled.clear();
         multiplayerFeedbackRounds.clear();
         answeredRound = 0;
         selectedIdxForRound = {};
@@ -886,6 +888,7 @@
                         eliminated: false
                     }).catch(() => {});
                 }
+                await d.ref('battleAnswers/' + roomCode).remove().catch(() => {});
                 await d.ref('public/battles/' + roomCode + '/answers').remove().catch(() => {});
                 await d.ref('public/battles/' + roomCode + '/roundResults').remove().catch(() => {});
                 await d.ref('public/battles/' + roomCode + '/extraTimeRequests').remove().catch(() => {});
@@ -979,7 +982,7 @@
         }
     }
 
-    function scheduleBotAnswerIfNeeded() {
+    async function scheduleBotAnswerIfNeeded() {
         clearTimeout(botTimer);
         if (!lastRoom || !isHost() || lastRoom.status !== 'playing' || lastRoom.answersClosed || (lastRoom.question && lastRoom.question.revealed)) return;
         const players = lastRoom.players || {};
@@ -987,15 +990,29 @@
         if (!bot || bot.eliminated) return;
 
         const r = lastRoom.round;
-        const answers = (lastRoom.answers && lastRoom.answers[r]) || {};
-        if (answers.bot_ai) return;
+        const scheduleKey = roomCode + ':' + r;
+        if (botAnswerScheduled.has(scheduleKey)) return;
+        botAnswerScheduled.add(scheduleKey);
+        if (localMode) {
+            const answers = (lastRoom.answers && lastRoom.answers[r]) || {};
+            if (answers.bot_ai) return;
+        } else {
+            try {
+                const existing = await db().ref(`battleAnswers/${roomCode}/${r}/bot_ai`).get();
+                if (existing.exists()) return;
+            } catch (err) {
+                botAnswerScheduled.delete(scheduleKey);
+                status('تعذر التحقق من إجابة المنافس الذكي: ' + errText(err), true);
+                return;
+            }
+        }
 
         const diff = lastRoom.difficulty || 'medium';
         const accRate = diff === 'easy' ? 0.55 : (diff === 'hard' ? 0.86 : 0.72);
         const delayMs = 2200 + Math.floor(Math.random() * 3200);
 
         botTimer = setTimeout(async () => {
-            if (!lastRoom || lastRoom.status !== 'playing' || lastRoom.round !== r) return;
+            if (!lastRoom || lastRoom.status !== 'playing' || lastRoom.round !== r || lastRoom.answersClosed) { botAnswerScheduled.delete(scheduleKey); return; }
             const q = lastRoom.question || {};
             let correctIdx = Number.isInteger(q.answer) ? q.answer : 0;
             if (!localMode) {
@@ -1032,7 +1049,12 @@
                 checkAutoAdvanceLocal();
             } else {
                 const d = db();
-                await d.ref(`public/battles/${roomCode}/answers/${r}/bot_ai`).set({ idx: chosen, at: ts() }).catch(() => {});
+                try {
+                    await d.ref(`battleAnswers/${roomCode}/${r}/bot_ai`).set({ idx: chosen, at: ts() });
+                } catch (err) {
+                    botAnswerScheduled.delete(scheduleKey);
+                    status('تعذر تسجيل إجابة المنافس الذكي: ' + errText(err), true);
+                }
             }
         }, delayMs);
     }
@@ -1055,7 +1077,7 @@
         if (!localMode) {
             const d = db();
             try {
-                await d.ref(`public/battles/${roomCode}/answers/${r}/${me()}`).set({ idx, at: ts() });
+                await d.ref(`battleAnswers/${roomCode}/${r}/${me()}`).set({ idx, at: ts() });
                 const fbWrap = $('ar2RoundFeedbackWrap');
                 const fb = $('ar2RoundFeedback');
                 if (fbWrap && fb) {
@@ -1352,7 +1374,8 @@
         const secret = secretSnap.val() || {};
         if (!Number.isInteger(secret.answer)) return;
         const correctIdx = secret.answer;
-        const answers = (roomData.answers && roomData.answers[round]) || {};
+        const answersSnap = await d.ref(`battleAnswers/${roomCode}/${round}`).get();
+        const answers = answersSnap.val() || {};
         const players = roomData.players || {};
         const totalMs = Math.max(1000, (Number(roomData.roundSec) || 20) * 1000);
 
@@ -1503,7 +1526,7 @@
         const activePlayers = Object.keys(lastRoom.players || {}).filter((uid) => !lastRoom.players[uid].eliminated);
         let answered = 0;
         try {
-            const snap = await d.ref(`public/battles/${roomCode}/answers/${r}`).get();
+            const snap = await d.ref(`battleAnswers/${roomCode}/${r}`).get();
             answered = snap.exists() ? snap.numChildren() : 0;
         } catch (_) {}
 
