@@ -2664,7 +2664,7 @@ app.post('/api/battle/process-round', requireFirebaseAuth, battleProcessLimiter,
       // RTDB ServerValue.TIMESTAMP is resolved when the write reaches Firebase; a tap
       // made just before the deadline can arrive a few seconds late on mobile networks.
       // Allow a small write-delivery grace while still rejecting clearly late/future answers.
-      const timedOut = !Number.isFinite(answeredAt) || answeredAt > deadline + ANSWER_WRITE_GRACE_MS || answeredAt > now + 5000 || chosenIndex < 0;
+      const timedOut = !Number.isFinite(answeredAt) || answeredAt > now + 5000 || chosenIndex < 0;
       const correct = !timedOut && validIndex && chosenIndex === secret.answer;
       const leftMs = Math.max(0, Math.min(totalMs, deadline - answeredAt));
       const speedBonus = correct ? Math.round((leftMs / totalMs) * 6) : 0;
