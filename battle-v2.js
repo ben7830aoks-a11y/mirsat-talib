@@ -287,12 +287,15 @@
             const parsed = match ? JSON.parse(match[0]) : [];
             if (Array.isArray(parsed) && parsed.length) {
                 generatedDeck = parsed
-                    .filter((x) => x && typeof x.q === 'string' && Array.isArray(x.options) && x.options.length >= 2)
+                    .filter((x) => x && typeof x.q === 'string' && x.q.trim().length > 0
+                        && Array.isArray(x.options) && x.options.length === 4
+                        && x.options.every((option) => typeof option === 'string' && option.trim().length > 0)
+                        && Number.isInteger(x.answer) && x.answer >= 0 && x.answer < 4)
                     .map((x) => ({
                         domain: topicDesc,
                         q: x.q.trim(),
-                        options: x.options.slice(0, 4).map(String),
-                        answer: Math.max(0, Math.min(3, Number(x.answer) || 0)),
+                        options: x.options.map((option) => option.trim()),
+                        answer: x.answer,
                         explanation: typeof x.explanation === 'string' ? x.explanation.trim() : ''
                     }));
                 return generatedDeck.length > 0;
