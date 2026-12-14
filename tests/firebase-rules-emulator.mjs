@@ -92,7 +92,7 @@ try {
     createdAt: Date.now()
   }), 'non-members must not write conversation messages');
   await assertSucceeds(set(ref(player, 'messages/group1/msg2'), {
-    senderId: 'player',
+    senderId: 'player-1',
     senderUid: 'player-1',
     text: 'authorized',
     createdAt: Date.now()
