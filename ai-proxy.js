@@ -191,9 +191,24 @@ export default {
             }, 429, corsHeaders);
         }
 
+        // Reject oversized request bodies before JSON parsing to limit memory
+        // pressure from prompt/history/image payloads (including chunked requests).
+        const declaredLength = Number(request.headers.get('Content-Length') || 0);
+        const MAX_REQUEST_BYTES = 1_500_000;
+        if (declaredLength > MAX_REQUEST_BYTES) {
+            return jsonResponse({ ok: false, code: 'PAYLOAD_TOO_LARGE', error: 'Request body too large' }, 413, corsHeaders);
+        }
+
         let body;
         try {
-            body = await request.json();
+            const rawBody = await request.text();
+            if (new TextEncoder().encode(rawBody).byteLength > MAX_REQUEST_BYTES) {
+                return jsonResponse({ ok: false, code: 'PAYLOAD_TOO_LARGE', error: 'Request body too large' }, 413, corsHeaders);
+            }
+            body = JSON.parse(rawBody);
+            if (!body || typeof body !== 'object' || Array.isArray(body)) {
+                return jsonResponse({ ok: false, code: 'BAD_JSON', error: 'JSON object required' }, 400, corsHeaders);
+            }
         } catch (_) {
             return jsonResponse({ ok: false, code: 'BAD_JSON', error: 'Bad JSON' }, 400, corsHeaders);
         }
@@ -238,14 +253,20 @@ export default {
             reqPayload.systemInstruction = { parts: [{ text: body.systemInstruction.slice(0, 3000) }] };
         }
 
-        const upstream = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`,
-            {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(reqPayload)
-            }
-        );
+        let upstream;
+        try {
+            upstream = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(reqPayload),
+                    signal: AbortSignal.timeout(45_000)
+                }
+            );
+        } catch (_) {
+            return jsonResponse({ ok: false, code: 'UPSTREAM_UNAVAILABLE', error: 'AI service temporarily unavailable' }, 502, corsHeaders);
+        }
         if (!upstream.ok) {
             return jsonResponse({ ok: false, code: 'UPSTREAM_ERROR', error: 'Upstream AI error' }, 502, corsHeaders);
         }
