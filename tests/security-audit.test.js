@@ -113,7 +113,8 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     assert.match(serverSource, /room\.hostUid !== req\.authUser\.uid/, 'only the authenticated room host may request scoring');
     assert.match(serverSource, /resultRef\.transaction/, 'round results must be persisted idempotently on the server');
     assert.match(serverSource, /playerRef\.transaction/, 'player score updates must use server-side transactions');
-    assert.match(serverSource, /answeredAt > deadline/, 'server must reject answers received after the round deadline');
+    assert.match(serverSource, /roundEndsAt: Date\.now\(\) \+ roundSec \* 1000/, 'server must set the authoritative round deadline using its own clock');
+    assert.match(battleClient, /host-device time is not authoritative/, 'client must not assign the multiplayer round deadline from the host clock');
     assert.match(serverSource, /getBattleStreakMultiplier/, 'server must apply the existing streak multiplier');
     assert.match(battleClient, /x\.options\.length === 4/, 'AI-generated questions must have exactly four options');
     assert.match(battleClient, /Number\.isInteger\(x\.answer\).*x\.answer < 4/, 'AI-generated answer index must be a valid option index');
