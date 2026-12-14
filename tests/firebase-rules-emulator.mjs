@@ -28,6 +28,12 @@ try {
       publicProfiles: {
         'player-1': { username: 'player', studentId: '123456' }
       },
+      battleSecrets: {
+        ROOM01: { 1: { answer: 1, explanation: 'Private explanation', results: {} } }
+      },
+      battleLifelines: {
+        ROOM01: { 1: { 'player-1': { hiddenIndices: [0, 2] }, 'host-1': { hiddenIndices: [0, 3] } } }
+      },
       public: {
         studyRoom: {
           'general-study-room': {
@@ -69,6 +75,12 @@ try {
 
   await assertFails(get(ref(anonymous, 'publicProfiles/player-1')), 'anonymous users must not read public profile records');
   await assertSucceeds(get(ref(player, 'publicProfiles/player-1')), 'authenticated profile lookup must remain available');
+  await assertSucceeds(get(ref(host, 'battleSecrets/ROOM01/1')), 'only the room host must be able to read private answer keys');
+  await assertFails(get(ref(player, 'battleSecrets/ROOM01/1')), 'players must not read private answer keys');
+  await assertSucceeds(get(ref(player, 'battleLifelines/ROOM01/1/player-1')), 'players may read their own private 50/50 hint');
+  await assertFails(get(ref(player, 'battleLifelines/ROOM01/1/host-1')), 'players must not read another player’s 50/50 hint');
+  await assertSucceeds(set(ref(host, 'battleLifelines/ROOM01/1/outsider'), { hiddenIndices: [0, 2] }), 'host may provision private 50/50 hints');
+  await assertFails(set(ref(player, 'battleSecrets/ROOM01/1'), { answer: 3 }), 'players must not overwrite private answer keys');
   await assertFails(set(ref(outsider, 'public/battles/ROOM01/players/outsider'), { name: 'Late joiner', score: 0, team: 'A', processedRound: 0 }), 'new players must not join after a match starts');
 
   await assertFails(set(ref(outsider, 'public/studyRoom/general-study-room/pomodoro'), { running: true }), 'non-members must not control room pomodoro');
