@@ -2224,10 +2224,10 @@ wss.on('connection', (ws) => {
       } else {
         sent = sendToUid(targetUid, outPayload);
       }
-      if (msg.type === 'dm-call:ring' && sent === 0) {
-        sendJson(ws, { type: 'dm-call:offline', callId, targetUid });
-      } else if (targetPeerId && sent === 0) {
+      if (targetPeerId && sent === 0) {
         denyCallSignal('DM_CALL_TARGET_MISMATCH', 'اتصال المستلم غير مطابق لهوية الطرف المقصود.');
+      } else if (msg.type === 'dm-call:ring' && sent === 0) {
+        sendJson(ws, { type: 'dm-call:offline', callId, targetUid });
       }
       return;
     }
