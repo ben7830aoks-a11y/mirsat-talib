@@ -80,9 +80,9 @@ try {
 
   await assertFails(get(ref(anonymous, 'publicProfiles/player-1')), 'anonymous users must not read public profile records');
   await assertSucceeds(get(ref(player, 'publicProfiles/player-1')), 'authenticated profile lookup must remain available');
-  await assertSucceeds(set(ref(player, 'public/battles/ROOM01/extraTimeRequests/player-1'), 1), 'a player may request one extra-time extension');
-  await assertFails(set(ref(player, 'public/battles/ROOM01/extraTimeRequests/player-1'), 1), 'extra-time requests cannot be repeated');
-  await assertFails(set(ref(outsider, 'public/battles/ROOM01/extraTimeRequests/outsider'), 1), 'non-members cannot request extra time');
+  await assertSucceeds(set(ref(player, 'public/battles/ROOM01/extraTimeRequests/1/player-1'), 1), 'a player may request one extra-time extension');
+  await assertFails(set(ref(player, 'public/battles/ROOM01/extraTimeRequests/1/player-1'), 1), 'extra-time requests cannot be repeated');
+  await assertFails(set(ref(outsider, 'public/battles/ROOM01/extraTimeRequests/1/outsider'), 1), 'non-members cannot request extra time');
   await assertSucceeds(get(ref(host, 'battleSecrets/ROOM01/1')), 'only the room host must be able to read private answer keys');
   await assertFails(get(ref(player, 'battleSecrets/ROOM01/1')), 'players must not read private answer keys');
   const publicQuestion = await get(ref(player, 'public/battles/ROOM01/question'));
@@ -114,7 +114,7 @@ try {
   await assertFails(set(ref(player, 'public/battles/ROOMEXPIRED/answers/1/player-1'), { idx: 1, at: Date.now() }), 'answers must be rejected after the round deadline');
   await assertFails(set(ref(player, 'public/battles/ROOM01/answers/1/player-1'), { idx: 1, at: Date.now(), correct: true, earned: 1000 }), 'clients must not submit trusted correctness or score fields');
   await assertFails(set(ref(player, 'public/battles/ROOMCLOSED/answers/1/player-1'), { idx: 1, at: Date.now() }), 'players must not submit answers after the host closes the round');
-  await assertFails(set(ref(player, 'public/battles/ROOMCLOSED/extraTimeRequests/player-1'), 1), 'extra time cannot be requested after a round is closed');
+  await assertFails(set(ref(player, 'public/battles/ROOMCLOSED/extraTimeRequests/1/player-1'), 1), 'extra time cannot be requested after a round is closed');
 
   await assertFails(set(ref(outsider, 'messages/group1/msg1'), {
     senderId: 'outsider',
