@@ -32,6 +32,15 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
         'newData.isString() && newData.val() === auth.uid'
     );
 
+    // Invite records use fromUid in battle/group flows; allow sender creation
+    // and sender-owned updates while retaining recipient inbox control.
+    for (const path of ['invites', 'groupInvites']) {
+        const writeRule = rules.public[path]['$uid']['.write'];
+        assert.match(writeRule, /newData\.child\('fromUid'\)\.val\(\) == auth\.uid/, `${path}: sender must be able to create invite records`);
+        assert.match(writeRule, /data\.child\('fromUid'\)\.val\(\) == auth\.uid/, `${path}: sender ownership must persist on updates`);
+        assert.match(writeRule, /auth\.uid == \$uid/, `${path}: recipient must manage their inbox`);
+    }
+
     // Private per-user paths
     assert.equal(rules.userNotes['$uid']['.read'], 'auth != null && auth.uid == $uid');
     assert.equal(rules.userNotes['$uid']['.write'], 'auth != null && auth.uid == $uid');
