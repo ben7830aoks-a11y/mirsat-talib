@@ -2521,6 +2521,45 @@ app.use(express.static(__dirname, {
   extensions: ['html']
 }));
 
+// Keep answer keys and lifelines server-side: Firebase client rules intentionally deny these paths.
+app.post('/api/battle/prepare-round', requireFirebaseAuth, battleProcessLimiter, async (req, res) => {
+  const roomCode = String((req.body && req.body.roomCode) || '').trim().toUpperCase();
+  const round = Number(req.body && req.body.round);
+  const question = req.body && req.body.question;
+  if (!/^[A-Z0-9_-]{4,16}$/.test(roomCode) || !Number.isSafeInteger(round) || round < 1 || round > 1000 ||
+      !question || typeof question.q !== 'string' || question.q.trim().length < 1 || question.q.length > 1200 ||
+      !Array.isArray(question.options) || question.options.length < 2 || question.options.length > 8 ||
+      question.options.some((option) => typeof option !== 'string' || option.length > 300) ||
+      !Number.isInteger(question.answer) || question.answer < 0 || question.answer >= question.options.length ||
+      typeof (question.explanation || '') !== 'string' || String(question.explanation || '').length > 4000) {
+    return res.status(400).json({ ok: false, code: 'INVALID_BATTLE_QUESTION', error: 'بيانات سؤال الجولة غير صالحة.' });
+  }
+  const battleDb = getBattleDatabase();
+  if (!battleDb) return res.status(503).json({ ok: false, code: 'BATTLE_SCORING_UNAVAILABLE', error: 'خدمة تجهيز المعارك غير مهيأة على الخادم.' });
+  try {
+    const roomRef = battleDb.ref(`public/battles/${roomCode}`);
+    const roomSnap = await roomRef.get();
+    const room = roomSnap.exists() ? roomSnap.val() : null;
+    if (!room) return res.status(404).json({ ok: false, code: 'BATTLE_NOT_FOUND', error: 'الغرفة غير موجودة.' });
+    if (room.hostUid !== req.authUser.uid) return res.status(403).json({ ok: false, code: 'HOST_ONLY', error: 'تجهيز الجولة متاح لمضيف الغرفة فقط.' });
+    if (!['waiting', 'finished', 'playing'].includes(room.status)) return res.status(409).json({ ok: false, code: 'ROUND_NOT_ALLOWED', error: 'حالة الغرفة لا تسمح بتجهيز الجولة.' });
+    const secretRef = battleDb.ref(`battleSecrets/${roomCode}/${round}`);
+    await secretRef.set({ answer: question.answer, explanation: question.explanation || '', q: question.q, options: question.options });
+    const wrongIndices = question.options.map((_, index) => index).filter((index) => index !== question.answer);
+    const players = room.players || {};
+    const lifelineUpdates = {};
+    for (const uid of Object.keys(players)) {
+      const shuffled = wrongIndices.slice().sort(() => Math.random() - 0.5);
+      lifelineUpdates[uid] = { hiddenIndices: shuffled.slice(0, 2) };
+    }
+    await battleDb.ref(`battleLifelines/${roomCode}/${round}`).set(lifelineUpdates);
+    return res.json({ ok: true, roomCode, round, playersPrepared: Object.keys(players).length });
+  } catch (err) {
+    console.error('[battle/prepare-round]', err && err.message ? err.message : err);
+    return res.status(500).json({ ok: false, code: 'BATTLE_PREPARE_FAILED', error: 'تعذر تجهيز بيانات الجولة على الخادم.' });
+  }
+});
+
 // Battle scoring is performed with the Admin SDK; the browser never supplies scores.
 app.post('/api/battle/reset-match', requireFirebaseAuth, battleProcessLimiter, async (req, res) => {
   const roomCode = String((req.body && req.body.roomCode) || '').trim().toUpperCase();
