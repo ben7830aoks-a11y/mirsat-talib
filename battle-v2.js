@@ -1365,16 +1365,21 @@
                 const savedResult = await resultRef.get();
                 let resultData = savedResult.val();
                 if (!resultData) {
-                    const correct = Number(answer.idx) >= 0 && Number(answer.idx) === correctIdx;
-                    const leftMs = Math.max(0, Math.min(totalMs, (Number(roomData.roundEndsAt) || Date.now()) - Date.now()));
+                    const chosenIndex = Number(answer.idx);
+                    const answeredAt = Number(answer.at);
+                    const deadline = Number(roomData.roundEndsAt) || Date.now();
+                    const validIndex = Number.isInteger(chosenIndex) && chosenIndex >= 0 && chosenIndex < (roomData.question && Array.isArray(roomData.question.options) ? roomData.question.options.length : 0);
+                    const timedOut = chosenIndex < 0 || !Number.isFinite(answeredAt) || answeredAt > deadline;
+                    const correct = !timedOut && validIndex && chosenIndex === correctIdx;
+                    const leftMs = Math.max(0, Math.min(totalMs, deadline - answeredAt));
                     const speedBonus = correct ? Math.round((leftMs / totalMs) * MAX_SPEED_BONUS) : 0;
                     const nextStreak = correct ? (Number(player.streak) || 0) + 1 : 0;
                     const multiplier = getStreakMultiplier(nextStreak);
                     const earned = correct ? Math.round((BASE_POINTS + speedBonus) * multiplier) : 0;
                     resultData = {
-                        idx: Number(answer.idx),
+                        idx: chosenIndex,
                         correct,
-                        timedOut: Number(answer.idx) < 0,
+                        timedOut,
                         earned,
                         speedBonus,
                         multiplier,
