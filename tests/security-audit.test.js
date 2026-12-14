@@ -75,10 +75,12 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     assert.match(battleRule['.write'], /data\.child\('hostUid'\)\.val\(\) == auth\.uid/, 'only the host may update the battle room root');
     assert.doesNotMatch(battleRule['.write'], /^auth != null$/, 'battle room root must not allow any authenticated user to write');
     assert.match(battleRule.players['$playerUid']['.write'], /auth\.uid == \$playerUid/, 'players may write only their own player node');
+    assert.match(battleRule.players['$playerUid']['.validate'], /newData\.child\('score'\)\.val\(\) == data\.child\('score'\)\.val\(\)/, 'players cannot change their own score');
+    assert.match(battleRule.players['$playerUid']['.write'], /hostUid/, 'host may apply verified round results');
     assert.match(battleRule.answers['$round']['$playerUid']['.write'], /auth\.uid == \$playerUid/, 'players may write only their own answer node');
     assert.match(battleRule.answers['$round']['$playerUid']['.write'], /!data\.exists\(\)/, 'a player cannot overwrite an answer already submitted for the round');
-    assert.match(battleRule.answers['$round']['$playerUid']['.validate'], /child\('correct'\)\.isBoolean\(\)/, 'battle answer correctness flag must be boolean');
-    assert.match(battleRule.answers['$round']['$playerUid']['.validate'], /child\('earned'\)\.isNumber\(\)/, 'battle answer score must be numeric');
+    assert.match(battleRule.answers['$round']['$playerUid']['.validate'], /!newData\.hasChild\('correct'\)/, 'players cannot submit their own correctness result');
+    assert.match(battleRule.answers['$round']['$playerUid']['.validate'], /!newData\.hasChild\('earned'\)/, 'players cannot submit their own score');
     assert.equal(rules.studentSubmissions['$studentUid']['.write'], undefined, 'studentSubmissions must not have broad parent writes');
     const studentSubRule = rules.studentSubmissions['$studentUid']['$subId']['.write'];
     assert.match(studentSubRule, /!data\.exists\(\)/, 'student may only create a new submission, not overwrite a graded one');
