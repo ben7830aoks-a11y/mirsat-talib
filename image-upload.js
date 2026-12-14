@@ -309,7 +309,7 @@
         });
         const { unauthenticated, res } = await fetchWithAuthRetry(
             apiUrl('/api/images'),
-            (headers) => ({ method: 'POST', headers, body: payload }),
+            (headers) => ({ method: 'POST', mode: 'cors', credentials: 'omit', headers, body: payload }),
             { 'Content-Type': 'application/json' },
             { requireAuthToken: true }
         );
@@ -508,9 +508,11 @@
                 });
                 return result;
             }
-            if ((unauthenticated || (res && res.status === 401)) && Date.now() - lastMediaAuthWarnAt > 15000) {
-                lastMediaAuthWarnAt = Date.now();
-                console.warn('[image-upload] Skipping protected media probe without valid Firebase auth token.');
+            if (unauthenticated || (res && res.status === 401)) {
+                // Auth may not be ready yet. Treat this probe as unknown so it
+                // doesn't incorrectly hide media; avoid noisy console warnings.
+                toQuery.forEach((id) => { result[id] = true; });
+                return result;
             }
         } catch (_) {}
 
