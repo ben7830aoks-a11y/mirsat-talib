@@ -34,6 +34,9 @@ try {
       battleLifelines: {
         ROOM01: { 1: { 'player-1': { hiddenIndices: [0, 2] }, 'host-1': { hiddenIndices: [0, 3] } } }
       },
+      battleSecrets: {
+        ROOM01: { 1: { answer: 2, q: 'Sample question', options: ['A', 'B', 'C', 'D'], explanation: 'Correct explanation' } }
+      },
       public: {
         studyRoom: {
           'general-study-room': {
@@ -98,6 +101,10 @@ try {
   await assertFails(set(ref(player, 'battleAnswers/ROOM01'), null), 'players cannot clear the private answer collection');
   await assertSucceeds(update(ref(host), { 'public/battles/ROOM01/roundEndsAt': now + 25000, 'battleSecrets/ROOM01/1/extraTimeApplied/player-1': true }), 'host may atomically apply a requested extra-time extension');
   await assertFails(set(ref(player, 'battleSecrets/ROOM01/1'), { answer: 3 }), 'players must not overwrite private answer keys');
+  await assertFails(set(ref(host, 'battleSecrets/ROOM01/1'), { answer: 3, q: 'Changed', options: ['A', 'B', 'C', 'D'] }), 'host must not replace an existing answer key');
+  await assertFails(set(ref(host, 'battleSecrets/ROOM01/1/results/player-1'), { correct: true, earned: 999 }), 'host client must not forge trusted round results');
+  await assertSucceeds(set(ref(host, 'battleSecrets/ROOM01/1/extraTimeApplied/player-1'), true), 'host may mark a one-time extra-time application');
+  await assertFails(set(ref(host, 'battleSecrets/ROOM01'), null), 'host client cannot erase private round keys; backend reset handles cleanup');
   await assertFails(set(ref(outsider, 'public/battles/ROOM01/players/outsider'), { name: 'Late joiner', score: 0, team: 'A', processedRound: 0 }), 'new players must not join after a match starts');
 
   await assertFails(set(ref(outsider, 'public/studyRoom/general-study-room/pomodoro'), { running: true }), 'non-members must not control room pomodoro');
