@@ -1084,17 +1084,31 @@ const MAX_STORED_CLIPS = 150;
 const voiceNotesStore = new Map(); // id -> { buffer, mime, durationSec, ownerUid, createdAt }
 const VOICE_ID_RE = /^[a-zA-Z0-9_-]{8,40}$/;
 
-function saveVoiceClip(buffer, mime, durationSec, ownerUid) {
+function saveVoiceClip(buffer, mime, durationSec, ownerUid, roomId) {
   const id = 'vn_' + crypto.randomBytes(8).toString('hex');
   if (voiceNotesStore.size >= MAX_STORED_CLIPS) {
     const oldestKey = voiceNotesStore.keys().next().value;
     if (oldestKey) voiceNotesStore.delete(oldestKey);
   }
-  voiceNotesStore.set(id, { buffer, mime, durationSec, ownerUid: String(ownerUid || ''), createdAt: Date.now() });
+  voiceNotesStore.set(id, {
+    buffer, mime, durationSec, ownerUid: String(ownerUid || ''),
+    roomId: String(roomId || ''), createdAt: Date.now()
+  });
   return id;
 }
 
-app.post('/api/voice-notes', requireFirebaseAuth, mediaWriteLimiter, (req, res) => {
+async function verifyVoiceNoteAccess(authUser, clip, requestedRoomId) {
+  const roomId = String(requestedRoomId || '').trim();
+  if (!roomId || !clip || !clip.roomId || roomId !== clip.roomId) {
+    return { ok: false, code: 'VOICE_NOTE_CONTEXT_MISMATCH', error: 'سياق المحادثة غير مطابق للتسجيل الصوتي.' };
+  }
+  const access = await verifyWsRoomAccess(authUser, roomId);
+  return access.ok
+    ? { ok: true, roomId: access.roomId }
+    : { ok: false, code: access.code || 'VOICE_NOTE_FORBIDDEN', error: access.error || 'ليست لديك صلاحية الوصول إلى هذا التسجيل.' };
+}
+
+app.post('/api/voice-notes', requireFirebaseAuth, mediaWriteLimiter, async (req, res) => {
   const rawMime = String((req.body && req.body.mime) || 'audio/webm').toLowerCase().trim();
   const baseMime = rawMime.split(';')[0].trim();
   if (!ALLOWED_AUDIO_MIMES.has(rawMime) && !ALLOWED_AUDIO_MIMES.has(baseMime)) {
@@ -1109,11 +1123,16 @@ app.post('/api/voice-notes', requireFirebaseAuth, mediaWriteLimiter, (req, res) 
     return res.status(413).json({ error: 'Audio clip too large or empty' });
   }
   const durationSec = Math.max(1, Math.min(300, Math.round(Number(req.body && req.body.durationSec) || 1)));
-  const id = saveVoiceClip(buffer, baseMime, durationSec, req.authUser.uid);
+  const roomId = String((req.body && req.body.roomId) || '').trim();
+  const roomAccess = await verifyWsRoomAccess(req.authUser, roomId);
+  if (!roomAccess.ok || roomAccess.roomId !== roomId) {
+    return res.status(403).json({ ok: false, code: roomAccess.code || 'ROOM_ACCESS_DENIED', error: roomAccess.error || 'يجب أن تكون عضواً في المحادثة لإرسال تسجيل صوتي.' });
+  }
+  const id = saveVoiceClip(buffer, baseMime, durationSec, req.authUser.uid, roomId);
   return res.json({ id, url: '/api/voice-notes/' + id, durationSec, ownerUid: req.authUser.uid });
 });
 
-app.get('/api/voice-notes/:id', requireFirebaseAuth, mediaReadLimiter, (req, res) => {
+app.get('/api/voice-notes/:id', requireFirebaseAuth, mediaReadLimiter, async (req, res) => {
   const id = String(req.params.id || '');
   if (!VOICE_ID_RE.test(id)) {
     return res.status(400).json({ error: 'Invalid voice note ID' });
@@ -1121,6 +1140,10 @@ app.get('/api/voice-notes/:id', requireFirebaseAuth, mediaReadLimiter, (req, res
   const clip = voiceNotesStore.get(id);
   if (!clip) {
     return res.status(404).json({ error: 'Voice note not found or expired' });
+  }
+  const access = await verifyVoiceNoteAccess(req.authUser, clip, req.query && req.query.roomId);
+  if (!access.ok) {
+    return res.status(403).json({ ok: false, code: access.code, error: access.error });
   }
   res.setHeader('Content-Type', clip.mime);
   res.setHeader('Content-Length', String(clip.buffer.length));
@@ -1811,6 +1834,10 @@ app.post('/api/ai-transcribe', requireFirebaseAuth, aiRateLimiter, async (req, r
     const clip = voiceNotesStore.get(voiceNoteId);
     if (!clip) {
       return res.status(404).json({ error: 'التسجيل الصوتي غير موجود أو انتهت صلاحيته' });
+    }
+    const access = await verifyVoiceNoteAccess(req.authUser, clip, req.body && req.body.roomId);
+    if (!access.ok) {
+      return res.status(403).json({ ok: false, code: access.code, error: access.error });
     }
     mime = clip.mime;
     dataBase64 = clip.buffer.toString('base64');
