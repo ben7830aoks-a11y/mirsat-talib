@@ -874,7 +874,8 @@
         if (!text || !activeConvId) return false;
         const d = db();
         try {
-            await d.ref('messages/' + activeConvId).push().set({
+            const messageRef = d.ref('messages/' + activeConvId).push();
+            await messageRef.set({
                 senderId: me(),
                 text,
                 createdAt: firebase.database.ServerValue.TIMESTAMP
@@ -885,6 +886,7 @@
                     recipientUid: activeFriend.uid,
                     chatId: activeConvId,
                     conversationId: activeConvId,
+                    messageId: messageRef.key,
                     rawText: text
                 }).catch(() => {});
             }

@@ -107,7 +107,10 @@
       "notifications": {
         "$uid": {
           ".read": "auth != null && auth.uid == $uid",
-          ".write": "auth != null && (auth.uid == $uid || root.child('teachers').child(auth.uid).exists() || root.child('users').child(auth.uid).child('role').val() == 'teacher')"
+          ".write": "auth != null && (auth.uid == $uid || root.child('teachers').child(auth.uid).exists() || root.child('users').child(auth.uid).child('role').val() == 'teacher')",
+          "$notificationId": {
+            ".write": "auth != null && !data.exists() && newData.child('senderId').val() == auth.uid && ((newData.child('type').val() == 'message' && newData.child('conversationId').isString() && newData.child('messageId').isString() && root.child('conversations').child(newData.child('conversationId').val()).child('members').child(auth.uid).val() == true && root.child('conversations').child(newData.child('conversationId').val()).child('members').child($uid).val() == true && root.child('messages').child(newData.child('conversationId').val()).child(newData.child('messageId').val()).child('senderId').val() == auth.uid) || (newData.child('type').val() == 'friend_request' && root.child('friends').child(auth.uid).child($uid).exists()))"
+          }
         }
       },
       "invites": {
@@ -357,7 +360,10 @@
     "notifications": {
       "$uid": {
         ".read": "auth != null && auth.uid == $uid",
-        ".write": "auth != null && (auth.uid == $uid || root.child('teachers').child(auth.uid).exists())"
+        ".write": "auth != null && (auth.uid == $uid || root.child('teachers').child(auth.uid).exists())",
+        "$notificationId": {
+          ".write": "auth != null && !data.exists() && newData.child('senderId').val() == auth.uid && ((newData.child('type').val() == 'message' && newData.child('conversationId').isString() && newData.child('messageId').isString() && root.child('conversations').child(newData.child('conversationId').val()).child('members').child(auth.uid).val() == true && root.child('conversations').child(newData.child('conversationId').val()).child('members').child($uid).val() == true && root.child('messages').child(newData.child('conversationId').val()).child(newData.child('messageId').val()).child('senderId').val() == auth.uid) || (newData.child('type').val() == 'friend_request' && root.child('friends').child(auth.uid).child($uid).exists()))"
+        }
       }
     },
     "battleSecrets": {

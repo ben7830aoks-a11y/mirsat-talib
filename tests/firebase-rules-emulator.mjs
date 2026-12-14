@@ -78,9 +78,20 @@ try {
         group1: {
           createdBy: 'host-1',
           members: { 'host-1': true, 'player-1': true }
+        },
+        'dm_player-1_host-1': {
+          createdBy: 'player-1',
+          members: { 'player-1': true, 'host-1': true }
         }
       },
-      messages: {}
+      messages: {
+        'dm_player-1_host-1': {
+          message1: { senderId: 'player-1', text: 'Hello', createdAt: now }
+        }
+      },
+      friends: {
+        'player-1': { 'host-1': { uid: 'host-1' } }
+      }
     });
   });
 
@@ -159,6 +170,44 @@ try {
     text: 'authorized',
     createdAt: Date.now()
   }), 'conversation members must retain message access');
+
+  const dmNotification = {
+    type: 'message',
+    senderId: 'player-1',
+    senderName: 'Player',
+    preview: 'Hello',
+    chatId: 'dm_player-1_host-1',
+    conversationId: 'dm_player-1_host-1',
+    messageId: 'message1',
+    read: false,
+    status: '',
+    timestamp: now
+  };
+  await assertSucceeds(set(ref(player, 'public/notifications/host-1/msg1'), dmNotification),
+    'a DM member may create a notification for the other member when it references their committed message');
+  await assertSucceeds(set(ref(player, 'notifications/host-1/msg1'), dmNotification),
+    'the legacy notification mirror must accept the same verified DM notification');
+  await assertSucceeds(update(ref(host, 'public/notifications/host-1/msg1'), { read: true }),
+    'the recipient must retain control of read status');
+  await assertFails(set(ref(outsider, 'public/notifications/host-1/forged'), {
+    ...dmNotification,
+    senderId: 'outsider'
+  }), 'an outsider cannot forge a message notification');
+  await assertFails(set(ref(player, 'public/notifications/outsider/not-member'), {
+    ...dmNotification
+  }), 'a sender cannot notify a UID outside the direct conversation');
+  await assertSucceeds(set(ref(player, 'public/notifications/host-1/friend-request'), {
+    type: 'friend_request',
+    senderId: 'player-1',
+    senderName: 'Player',
+    preview: 'أرسل لك طلب صداقة',
+    chatId: '',
+    conversationId: '',
+    messageId: '',
+    read: false,
+    status: 'pending',
+    timestamp: now
+  }), 'a sender with an existing friend link may create a friend-request notification');
 
   console.log('Firebase Realtime Database emulator rules: all authorization checks passed.');
 } finally {

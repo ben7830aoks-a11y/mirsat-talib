@@ -223,6 +223,7 @@
             preview: String((payload && payload.preview) || '').slice(0, 120),
             chatId,
             conversationId,
+            messageId: String((payload && payload.messageId) || '').trim(),
             read: false,
             status: String((payload && payload.status) || (type === 'friend_request' ? 'pending' : '')),
             timestamp: tsVal

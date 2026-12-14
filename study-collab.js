@@ -595,13 +595,20 @@
             callState.muted = false;
             callState.startedAt = 0;
 
-            if (window.VoiceComms) {
-                window.VoiceComms.connectWs();
-                window.VoiceComms.sendWs({
-                    type: 'dm-call:ring',
-                    callId: callState.callId,
-                    targetUid
-                });
+            if (!window.VoiceComms || typeof window.VoiceComms.sendWsWhenReady !== 'function') {
+                toast('تعذر الاتصال بخادم المكالمات، حاول مجدداً', true);
+                cleanupCallResources();
+                return;
+            }
+            const ringSent = await window.VoiceComms.sendWsWhenReady({
+                type: 'dm-call:ring',
+                callId: callState.callId,
+                targetUid
+            });
+            if (!ringSent) {
+                toast('تعذر إرسال رنين المكالمة إلى الخادم، تحقق من الاتصال وحاول مجدداً', true);
+                cleanupCallResources();
+                return;
             }
             notifyCallUi();
         } catch (_) {
@@ -692,6 +699,13 @@
                 callState.peerId = msg.fromPeerId || '';
                 notifyCallUi();
                 toast(`📞 مكالمة صوتية واردة من ${callState.peerName}`);
+                return;
+            }
+            if (msg.type === 'dm-call:error') {
+                if (!msg.callId || callState.callId === msg.callId) {
+                    toast(msg.error || 'تعذر إنشاء المكالمة', true);
+                    cleanupCallResources();
+                }
                 return;
             }
             if (msg.type === 'dm-call:offline') {

@@ -801,6 +801,29 @@ test('Security Audit: study room writes are scoped to own member record and auth
 });
 
 
+test('Security Audit: realtime calls and arena chat wait for authenticated room readiness; message notifications are membership-bound', () => {
+    const voice = fs.readFileSync(path.resolve(__dirname, '../voice-comms.js'), 'utf8');
+    const calls = fs.readFileSync(path.resolve(__dirname, '../study-collab.js'), 'utf8');
+    const arena = fs.readFileSync(path.resolve(__dirname, '../battle-v2.js'), 'utf8');
+    assert.match(voice, /function waitForWsAuth/);
+    assert.match(voice, /function waitForRoomJoin/);
+    assert.match(voice, /async function sendWsWhenReady/);
+    assert.match(calls, /sendWsWhenReady\([\s\S]{0,180}type: 'dm-call:ring'/);
+    assert.match(arena, /sendWsWhenReady\([\s\S]{0,180}type: 'arena:chat'/);
+
+    const rules = loadRules();
+    for (const path of [rules.public.notifications['$uid']['$notificationId'], rules.notifications['$uid']['$notificationId']]) {
+        assert.match(path['.write'], /!data\.exists\(\)/, 'sender-created notification records must be create-only');
+        assert.match(path['.write'], /newData\.child\('senderId'\)\.val\(\) == auth\.uid/);
+        assert.match(path['.write'], /root\.child\('conversations'\)/, 'message notifications require shared conversation membership');
+        assert.match(path['.write'], /root\.child\('messages'\)/, 'message notifications must reference a committed message');
+    }
+    const privateChat = fs.readFileSync(path.resolve(__dirname, '../private-chat.js'), 'utf8');
+    const inbox = fs.readFileSync(path.resolve(__dirname, '../invite-inbox.js'), 'utf8');
+    assert.match(privateChat, /messageId: messageRef\.key/);
+    assert.match(inbox, /messageId: String\(\(payload && payload\.messageId\)/);
+});
+
 test('Security Audit: public profiles validate supported app fields and keep writes owner-only', () => {
     const rules = loadRules();
     const profile = rules.publicProfiles['$uid'];

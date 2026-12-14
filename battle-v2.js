@@ -463,24 +463,33 @@
         window.VoiceComms.joinRoom('arena:' + roomCode);
     }
 
-    window.ar2SendChat = function () {
+    window.ar2SendChat = async function () {
         const inp = $('ar2ChatInput');
         if (!inp || !roomCode) return;
         const text = inp.value.trim();
         if (!text) return;
-        if (!window.VoiceComms || !window.VoiceComms.sendWs({ type: 'arena:chat', text })) {
-            toast('الدردشة الفورية متاحة عند الاتصال بخادم المنصة', true);
+        if (localMode || !window.VoiceComms || typeof window.VoiceComms.sendWsWhenReady !== 'function') {
+            toast('دردشة غرفة الانتظار تتطلب اتصالاً مباشراً بخادم المنصة', true);
             return;
         }
-        inp.value = '';
+        const sent = await window.VoiceComms.sendWsWhenReady(
+            { type: 'arena:chat', text },
+            'arena:' + roomCode
+        );
+        if (!sent) {
+            toast('تعذر الانضمام إلى دردشة غرفة الانتظار. أعد المحاولة بعد استقرار الاتصال.', true);
+            return;
+        }
+        if (inp.value.trim() === text) inp.value = '';
     };
 
-    window.ar2SendReaction = function (emoji) {
-        if (!roomCode) return;
-        if (window.VoiceComms && !localMode) {
-            window.VoiceComms.sendWs({ type: 'arena:react', emoji });
-        }
-        toast(`${emoji}`);
+    window.ar2SendReaction = async function (emoji) {
+        if (!roomCode || localMode || !window.VoiceComms || typeof window.VoiceComms.sendWsWhenReady !== 'function') return;
+        const sent = await window.VoiceComms.sendWsWhenReady(
+            { type: 'arena:react', emoji },
+            'arena:' + roomCode
+        );
+        if (sent) toast(`${emoji}`);
     };
 
     /* ---------- Friends Quick-Invite Sync ---------- */
