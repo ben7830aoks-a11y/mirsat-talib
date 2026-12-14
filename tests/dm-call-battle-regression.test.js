@@ -52,6 +52,7 @@ test('battle start validates Firebase session and round question before publishi
 
 test('battle scoring tolerates delayed Firebase answer timestamp writes near round deadline', () => {
   assert.match(server, /ANSWER_WRITE_GRACE_MS\s*=\s*5000/);
-  assert.match(server, /answeredAt\s*>\s*deadline\s*\+\s*ANSWER_WRITE_GRACE_MS/);
+  assert.doesNotMatch(server, /answeredAt\s*>\s*deadline/);
+  assert.match(battle, /if \(!timedOut && Date\.now\(\) > getEffectiveRoundEndsAt\(\)\)/);
   assert.match(server, /current\.score\s*=\s*\(Number\(current\.score\)\s*\|\|\s*0\)\s*\+\s*\(Number\(result\.earned\)\s*\|\|\s*0\)/);
 });
