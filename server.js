@@ -2417,6 +2417,13 @@ app.post('/api/battle/reset-match', requireFirebaseAuth, battleProcessLimiter, a
         return current;
       });
     }
+    await Promise.all([
+      battleDb.ref(`battleAnswers/${roomCode}`).remove(),
+      battleDb.ref(`battleLifelines/${roomCode}`).remove(),
+      battleDb.ref(`battleSecrets/${roomCode}`).remove(),
+      battleDb.ref(`public/battles/${roomCode}/roundResults`).remove(),
+      battleDb.ref(`public/battles/${roomCode}/extraTimeRequests`).remove()
+    ]);
     return res.json({ ok: true, roomCode, resetPlayers: Object.keys(players).length });
   } catch (err) {
     console.error('[battle/reset-match]', err && err.message ? err.message : err);
