@@ -20,24 +20,26 @@ function initFirebaseAdmin() {
       const parsed = rawCred.trim().startsWith('{')
         ? JSON.parse(rawCred)
         : JSON.parse(fs.readFileSync(rawCred.trim(), 'utf8'));
-      hasAdminDatabase = true;
-      return admin.initializeApp({
+      const app = admin.initializeApp({
         credential: admin.credential.cert(parsed),
         projectId: parsed.project_id || FIREBASE_PROJECT_ID,
         databaseURL: FIREBASE_DATABASE_URL
       });
+      hasAdminDatabase = true;
+      return app;
     } catch (err) {
       console.error('[firebase-admin] Failed to parse FIREBASE_SERVICE_ACCOUNT_JSON:', err && err.message ? err.message : err);
     }
   }
   if (process.env.GOOGLE_APPLICATION_CREDENTIALS && fs.existsSync(process.env.GOOGLE_APPLICATION_CREDENTIALS)) {
     try {
-      hasAdminDatabase = true;
-      return admin.initializeApp({
+      const app = admin.initializeApp({
         credential: admin.credential.applicationDefault(),
         projectId: FIREBASE_PROJECT_ID,
         databaseURL: FIREBASE_DATABASE_URL
       });
+      hasAdminDatabase = true;
+      return app;
     } catch (err) {
       console.error('[firebase-admin] Failed applicationDefault init:', err && err.message ? err.message : err);
     }
