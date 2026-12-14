@@ -96,6 +96,8 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     assert.match(battleClient, /extraTimeRequests\/\$\{r\}\/\$\{me\(\)\}/, 'client extra-time request must be scoped to the active round');
     assert.match(battleClient, /delete publicQuestion\.answer/, 'multiplayer question payload must omit the answer key');
     assert.ok(battleClient.includes('battleSecrets/${roomCode}'), 'host scoring must read the private answer key');
+    assert.match(battleClient, /x\.options\.length === 4/, 'AI-generated questions must have exactly four options');
+    assert.match(battleClient, /Number\.isInteger\(x\.answer\).*x\.answer < 4/, 'AI-generated answer index must be a valid option index');
     assert.match(battleClient, /deadline - answeredAt/, 'speed bonus must use the server timestamp of the submitted answer');
     assert.match(battleClient, /answeredAt > deadline/, 'answers received after the round deadline must not score as correct');
     assert.match(battleClient, /answers\[uid\] \|\| \(roundExpired \? \{ idx: -1, at: deadline \}/, 'players who miss the deadline must receive a host-processed timeout result');
