@@ -1307,8 +1307,6 @@
             !Number.isInteger(Number(q.answer)) || Number(q.answer) < 0 || Number(q.answer) >= q.options.length) {
             throw new Error('لم يتم العثور على سؤال صالح لهذه الجولة. تحقق من بنك الأسئلة ثم أعد المحاولة.');
         }
-        const endsAt = Date.now() + roundSec * 1000;
-
         if (localMode) {
             lastRoom.status = 'playing';
             lastRoom.round = n;
@@ -1329,14 +1327,13 @@
             if (!prepareResponse.ok) {
                 throw new Error(mapBattleApiError(preparePayload.code, preparePayload.error || 'تعذر تجهيز بيانات الجولة على الخادم'));
             }
-            await d.ref('public/battles/' + roomCode).update({
-                status: 'playing',
-                round: n,
-                question: publicQuestion,
-                roundSec,
-                roundEndsAt: endsAt,
-                answersClosed: false
-            });
+            // The authenticated backend starts the round and sets roundEndsAt
+            // from its own clock; host-device time is not authoritative.
+            lastRoom.status = 'playing';
+            lastRoom.round = n;
+            lastRoom.question = publicQuestion;
+            lastRoom.roundSec = roundSec;
+            onRoomStateUpdated(true);
         }
     }
 
