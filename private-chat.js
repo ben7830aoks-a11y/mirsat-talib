@@ -484,7 +484,7 @@
             tools.className = 'vc-chat-tools';
             window.VoiceComms.mountVoiceNoteControl(tools, async (marker) => {
                 await sendRawText(marker);
-            });
+            }, { getRoomId: () => activeConvId });
             if (typeof window.VoiceComms.mountImageAttachControl === 'function') {
                 window.VoiceComms.mountImageAttachControl(tools, async (marker) => {
                     await sendRawText(marker);
@@ -853,7 +853,7 @@
 
                 const body = document.createElement('div');
                 if (window.VoiceComms && window.VoiceComms.renderMessageBody) {
-                    window.VoiceComms.renderMessageBody(body, m.text || '');
+                    window.VoiceComms.renderMessageBody(body, m.text || '', activeConvId);
                 } else {
                     body.textContent = m.text || '';
                 }
