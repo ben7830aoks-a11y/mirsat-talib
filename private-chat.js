@@ -832,13 +832,24 @@
     function listenMessages() {
         const d = db();
         if (msgRef) msgRef.off();
-        msgRef = d.ref('messages/' + activeConvId).orderByChild('createdAt').limitToLast(80);
+        // Load the complete conversation node and sort locally. Legacy messages
+        // may lack createdAt or use older timestamp formats, so orderByChild +
+        // limitToLast can silently omit history from the chat view.
+        msgRef = d.ref('messages/' + activeConvId);
         msgRef.on('value', (snap) => {
+            if (activeConvId !== (msgRef && msgRef.key ? activeConvId : activeConvId)) return;
             const box = $('pmMessages');
+            if (!box) return;
             box.innerHTML = '';
             markConvRead(activeConvId);
-            snap.forEach((child) => {
-                const m = child.val() || {};
+            const history = [];
+            snap.forEach((child) => history.push({ id: child.key, message: child.val() || {} }));
+            history.sort((a, b) => {
+                const ta = Number(a.message.createdAt) || 0;
+                const tb = Number(b.message.createdAt) || 0;
+                return ta - tb || String(a.id).localeCompare(String(b.id));
+            });
+            history.slice(-200).forEach(({ message: m }) => {
                 const row = document.createElement('div');
                 const mine = m.senderId === me();
                 row.className = 'pm-msg ' + (mine ? 'pm-msg-mine' : 'pm-msg-theirs');
