@@ -145,7 +145,8 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     const srvMod = require('../server.js');
     const TOKENS = {
         'valid-token-alice-1234567890': { uid: 'uid_alice', email: 'alice@example.com', name: 'Alice' },
-        'valid-token-bob-123456789012': { uid: 'uid_bob', email: 'bob@example.com', name: 'Bob' }
+        'valid-token-bob-123456789012': { uid: 'uid_bob', email: 'bob@example.com', name: 'Bob' },
+        'valid-token-charlie-123456': { uid: 'uid_charlie', email: 'charlie@example.com', name: 'Charlie' }
     };
     const battleState = {
         'public/battles/ROOMSECURE': {
@@ -185,8 +186,9 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     const MOCK_RTDB = {
         'users/uid_alice': { username: 'أليس الحقيقية', studentId: '654321' },
         'users/uid_bob': { username: 'بوب الحقيقي', studentId: '123456' },
-        'conversations/grp_allowed': { createdBy: 'uid_alice', members: { uid_alice: true } },
+        'conversations/grp_allowed': { createdBy: 'uid_alice', members: { uid_alice: true, uid_bob: true } },
         'conversations/grp_secret': { createdBy: 'uid_charlie', members: { uid_charlie: true } },
+        'conversations/dm_uid_alice_uid_bob': { type: 'direct', createdBy: 'uid_alice', members: { uid_alice: true, uid_bob: true } },
         'public/battles/ROOMALICE': { players: { uid_alice: { name: 'Alice' } } },
         'public/battles/ROOMBOB': { players: { uid_bob: { name: 'Bob' } } }
     };
@@ -241,6 +243,113 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
         });
         assert.equal(res.status, 401, `${ep} must reject unauthenticated requests with 401`);
     }
+
+    // Voice notes are bound to an authoritative conversation membership.
+    const voiceUpload = await fetch(`${baseUrl}/api/voice-notes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-alice-1234567890' },
+        body: JSON.stringify({
+            mime: 'audio/webm',
+            dataBase64: Buffer.from('voice-note-test').toString('base64'),
+            durationSec: 3,
+            roomId: 'grp_allowed'
+        })
+    });
+    assert.equal(voiceUpload.status, 200);
+    const voicePayload = await voiceUpload.json();
+    assert.ok(voicePayload.id);
+
+    const voiceWithoutContext = await fetch(`${baseUrl}/api/voice-notes/${voicePayload.id}`, {
+        headers: { 'Authorization': 'Bearer valid-token-alice-1234567890' }
+    });
+    assert.equal(voiceWithoutContext.status, 403);
+
+    const voiceWrongRoom = await fetch(`${baseUrl}/api/voice-notes/${voicePayload.id}?roomId=grp_secret`, {
+        headers: { 'Authorization': 'Bearer valid-token-bob-123456789012' }
+    });
+    assert.equal(voiceWrongRoom.status, 403);
+
+    const voiceOwnerRead = await fetch(`${baseUrl}/api/voice-notes/${voicePayload.id}?roomId=grp_allowed`, {
+        headers: { 'Authorization': 'Bearer valid-token-alice-1234567890' }
+    });
+    assert.equal(voiceOwnerRead.status, 200);
+    assert.equal(await voiceOwnerRead.text(), 'voice-note-test');
+
+    const voiceRecipientRead = await fetch(`${baseUrl}/api/voice-notes/${voicePayload.id}?roomId=grp_allowed`, {
+        headers: { 'Authorization': 'Bearer valid-token-bob-123456789012' }
+    });
+    assert.equal(voiceRecipientRead.status, 200, 'authorized group members must still hear one another voice notes');
+
+    const voiceUnauthorizedUpload = await fetch(`${baseUrl}/api/voice-notes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-alice-1234567890' },
+        body: JSON.stringify({
+            mime: 'audio/webm',
+            dataBase64: Buffer.from('not-authorized').toString('base64'),
+            durationSec: 2,
+            roomId: 'grp_secret'
+        })
+    });
+    assert.equal(voiceUnauthorizedUpload.status, 403);
+
+    const secretVoiceUpload = await fetch(`${baseUrl}/api/voice-notes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-charlie-123456' },
+        body: JSON.stringify({
+            mime: 'audio/webm',
+            dataBase64: Buffer.from('secret-room-voice').toString('base64'),
+            durationSec: 2,
+            roomId: 'grp_secret'
+        })
+    });
+    assert.equal(secretVoiceUpload.status, 200);
+    const secretVoice = await secretVoiceUpload.json();
+
+    const voiceUnauthorizedRead = await fetch(`${baseUrl}/api/voice-notes/${secretVoice.id}?roomId=grp_secret`, {
+        headers: { 'Authorization': 'Bearer valid-token-bob-123456789012' }
+    });
+    assert.equal(voiceUnauthorizedRead.status, 403, 'a logged-in non-member cannot read another group voice note');
+
+    const voiceUnauthorizedTranscribe = await fetch(`${baseUrl}/api/ai-transcribe`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-bob-123456789012' },
+        body: JSON.stringify({ voiceNoteId: secretVoice.id, roomId: 'grp_secret' })
+    });
+    assert.equal(voiceUnauthorizedTranscribe.status, 403);
+
+    const dmVoiceUpload = await fetch(`${baseUrl}/api/voice-notes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-alice-1234567890' },
+        body: JSON.stringify({
+            mime: 'audio/webm',
+            dataBase64: Buffer.from('direct-message-voice').toString('base64'),
+            durationSec: 2,
+            roomId: 'dm_uid_alice_uid_bob'
+        })
+    });
+    assert.equal(dmVoiceUpload.status, 200);
+    const dmVoice = await dmVoiceUpload.json();
+    const dmVoiceRecipientRead = await fetch(`${baseUrl}/api/voice-notes/${dmVoice.id}?roomId=dm_uid_alice_uid_bob`, {
+        headers: { 'Authorization': 'Bearer valid-token-bob-123456789012' }
+    });
+    assert.equal(dmVoiceRecipientRead.status, 200, 'direct-message recipients must still hear voice notes');
+
+    const studyVoiceUpload = await fetch(`${baseUrl}/api/voice-notes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-bob-123456789012' },
+        body: JSON.stringify({
+            mime: 'audio/webm',
+            dataBase64: Buffer.from('study-room-voice').toString('base64'),
+            durationSec: 2,
+            roomId: 'study:general-study-room'
+        })
+    });
+    assert.equal(studyVoiceUpload.status, 200);
+    const studyVoice = await studyVoiceUpload.json();
+    const studyVoiceRead = await fetch(`${baseUrl}/api/voice-notes/${studyVoice.id}?roomId=study:general-study-room`, {
+        headers: { 'Authorization': 'Bearer valid-token-alice-1234567890' }
+    });
+    assert.equal(studyVoiceRead.status, 200, 'authenticated study-room users must retain access to public study-channel voice notes');
 
     const badAuthAi = await fetch(`${baseUrl}/api/ai-proxy`, {
         method: 'POST',
@@ -467,7 +576,12 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     const voiceUp = await fetch(`${baseUrl}/api/voice-notes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-alice-1234567890' },
-        body: JSON.stringify({ mime: 'audio/webm', dataBase64: Buffer.from('mock-voice-data').toString('base64'), durationSec: 3 })
+        body: JSON.stringify({
+            mime: 'audio/webm',
+            dataBase64: Buffer.from('mock-voice-data').toString('base64'),
+            durationSec: 3,
+            roomId: 'grp_allowed'
+        })
     });
     assert.equal(voiceUp.status, 200);
     const voiceJson = await voiceUp.json();
@@ -476,7 +590,7 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     const unauthVoiceGet = await fetch(`${baseUrl}/api/voice-notes/${voiceJson.id}`);
     assert.equal(unauthVoiceGet.status, 401);
 
-    const authVoiceGet = await fetch(`${baseUrl}/api/voice-notes/${voiceJson.id}`, {
+    const authVoiceGet = await fetch(`${baseUrl}/api/voice-notes/${voiceJson.id}?roomId=grp_allowed`, {
         headers: { 'Authorization': 'Bearer valid-token-alice-1234567890' }
     });
     assert.equal(authVoiceGet.status, 200);
@@ -575,6 +689,35 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     assert.equal(deniedDm.type, 'room:error');
     assert.equal(deniedDm.code, 'ROOM_ACCESS_DENIED');
 
+    // DM call signaling must be authorized against the same direct conversation.
+    const bobWs = await connectWsClient();
+    bobWs.ws.send(JSON.stringify({ type: 'ws:auth', token: bobToken }));
+    assert.equal((await bobWs.nextMsg()).type, 'ws:authed');
+
+    aliceWs.ws.send(JSON.stringify({
+        type: 'dm-call:ring', targetUid: 'uid_charlie', callId: 'call-forbidden-01'
+    }));
+    const forbiddenCall = await aliceWs.nextMsg();
+    assert.equal(forbiddenCall.type, 'dm-call:error');
+    assert.equal(forbiddenCall.code, 'DM_CALL_FORBIDDEN');
+
+    aliceWs.ws.send(JSON.stringify({
+        type: 'dm-call:ring', targetUid: 'uid_bob', callId: 'call-allowed-01'
+    }));
+    const allowedCall = await bobWs.nextMsg();
+    assert.equal(allowedCall.type, 'dm-call:ring');
+    assert.equal(allowedCall.fromUid, 'uid_alice');
+    assert.equal(allowedCall.callId, 'call-allowed-01');
+
+    // A peer ID cannot redirect a valid call to a different authenticated UID.
+    aliceWs.ws.send(JSON.stringify({
+        type: 'dm-call:ring', targetUid: 'uid_bob', targetPeerId: 'not-bobs-peer', callId: 'call-peer-mismatch'
+    }));
+    const peerMismatch = await aliceWs.nextMsg();
+    assert.equal(peerMismatch.type, 'dm-call:error');
+    assert.equal(peerMismatch.code, 'DM_CALL_TARGET_MISMATCH');
+
+    bobWs.ws.close();
     aliceWs.ws.close();
 });
 

@@ -302,7 +302,7 @@
             tools.className = 'vc-chat-tools';
             window.VoiceComms.mountVoiceNoteControl(tools, async (marker) => {
                 await sendRawGroupText(marker);
-            });
+            }, { getRoomId: () => activeGid });
             if (typeof window.VoiceComms.mountImageAttachControl === 'function') {
                 window.VoiceComms.mountImageAttachControl(tools, async (marker) => {
                     await sendRawGroupText(marker);
@@ -606,7 +606,7 @@
 
                 const body = document.createElement('div');
                 if (window.VoiceComms && window.VoiceComms.renderMessageBody) {
-                    window.VoiceComms.renderMessageBody(body, m.text || '');
+                    window.VoiceComms.renderMessageBody(body, m.text || '', gid);
                 } else {
                     body.textContent = m.text || '';
                 }

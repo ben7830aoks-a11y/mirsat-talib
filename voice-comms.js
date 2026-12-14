@@ -613,7 +613,7 @@
                     if (sendBtn) sendBtn.click();
                     else if (typeof sendStudyMessage === 'function') sendStudyMessage();
                 }
-            });
+            }, { getRoomId: getStudyVoiceRoomId });
             mountImageAttachControl(wrap, async (marker) => {
                 if (chatInput) {
                     chatInput.value = marker;
@@ -665,7 +665,7 @@
         return candidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
     }
 
-    function mountVoiceNoteControl(hostEl, onSendMarker) {
+    function mountVoiceNoteControl(hostEl, onSendMarker, options = {}) {
         if (!hostEl) return;
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -730,12 +730,14 @@
                     reset();
                     if (wasCanceled || !blob.size) return;
                     try {
+                        const roomId = typeof options.getRoomId === 'function' ? String(options.getRoomId() || '').trim() : '';
+                        if (!roomId) throw new Error('اختر المحادثة أو الغرفة قبل تسجيل الرسالة الصوتية.');
                         const dataBase64 = await blobToBase64(blob);
                         const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
                         const res = await fetch(apiUrl('/api/voice-notes'), {
                             method: 'POST',
                             headers,
-                            body: JSON.stringify({ mime: blobMime, dataBase64, durationSec: dur })
+                            body: JSON.stringify({ mime: blobMime, dataBase64, durationSec: dur, roomId })
                         });
                         const data = await res.json().catch(() => ({}));
                         if (!res.ok || !data.id) throw new Error(data.error || 'Upload failed');
@@ -978,7 +980,7 @@
         return `[reply:${cleanSender}|${cleanSnippet}]\n`;
     }
 
-    function renderCoreMessageBody(container, rawText) {
+    function renderCoreMessageBody(container, rawText, roomId) {
         if (!container) return;
         const txt = String(rawText || '').trim();
         const voiceMatch = txt.match(VOICE_MARKER_RE);
@@ -1023,16 +1025,21 @@
                 };
 
                 audio.addEventListener('error', showAudioExpired);
-                fetchAuthorizedMediaBlobUrl(apiUrl('/api/voice-notes/' + voiceId))
-                    .then((blobUrl) => { audio.src = blobUrl; })
-                    .catch(showAudioExpired);
+                const contextRoomId = String(roomId || '').trim();
+                if (contextRoomId) {
+                    fetchAuthorizedMediaBlobUrl(apiUrl('/api/voice-notes/' + voiceId + '?roomId=' + encodeURIComponent(contextRoomId)))
+                        .then((blobUrl) => { audio.src = blobUrl; })
+                        .catch(showAudioExpired);
+                } else {
+                    showAudioExpired();
+                }
 
                 trBtn.onclick = async () => {
                     if (!window.Platform || !window.Platform.transcribeAudio) return;
                     trBtn.disabled = true;
                     trBtn.textContent = '⏳ جاري التفريغ...';
                     try {
-                        const out = await window.Platform.transcribeAudio({ voiceNoteId: voiceId });
+                        const out = await window.Platform.transcribeAudio({ voiceNoteId: voiceId, roomId: contextRoomId });
                         trOut.textContent = out || 'لم يتم التقاط كلام واضح في التسجيل.';
                         trOut.classList.remove('hidden');
                         trBtn.textContent = '✅ تم التفريغ';
@@ -1160,7 +1167,7 @@
         container.appendChild(p);
     }
 
-    function renderMessageBody(container, rawText) {
+    function renderMessageBody(container, rawText, roomId) {
         if (!container) return;
         container.innerHTML = '';
         const txt = String(rawText || '').trim();
@@ -1176,10 +1183,10 @@
             qText.textContent = replyMatch[2];
             quoteBox.append(qWho, qText);
             container.appendChild(quoteBox);
-            renderCoreMessageBody(container, replyMatch[3] || '');
+            renderCoreMessageBody(container, replyMatch[3] || '', roomId);
             return;
         }
-        renderCoreMessageBody(container, txt);
+        renderCoreMessageBody(container, txt, roomId);
     }
 
     /* ==================== 5. Typing Indicator Helper ==================== */
