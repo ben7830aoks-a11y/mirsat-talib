@@ -894,7 +894,10 @@
                     conversationId: activeConvId,
                     messageId: messageRef.key,
                     rawText: text
-                }).catch(() => {});
+                }).catch((err) => {
+                    console.warn('[dm] message notification write failed:', err && (err.code || err.message));
+                    toast('أُرسلت الرسالة، لكن تعذر إنشاء إشعار الجرس للمستلم', true);
+                });
             }
             clearPendingReply();
             markConvRead(activeConvId);
