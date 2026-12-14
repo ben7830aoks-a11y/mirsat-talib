@@ -70,6 +70,8 @@ try {
 
   await assertFails(update(ref(player, 'public/battles/ROOM01/players/player-1'), { score: 999 }), 'players must not change their own score');
   await assertFails(update(ref(player, 'public/battles/ROOM01/players/player-1'), { processedRound: 1 }), 'players must not forge processed-round state');
+  await assertFails(update(ref(player, 'public/battles/ROOM01/players/player-1'), { team: 'A' }), 'players must not switch teams after a match starts');
+  await assertFails(update(ref(player, 'public/battles/ROOM01/players/player-1'), { name: 'Changed during game' }), 'players cannot mutate their room profile while a match is active');
   await assertSucceeds(update(ref(host, 'public/battles/ROOM01/players/player-1'), {
     score: 12,
     streak: 1,
