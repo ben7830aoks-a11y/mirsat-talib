@@ -366,7 +366,7 @@
         "$round": {
           ".read": "auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()",
           ".write": "auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val() && !data.exists()",
-          ".validate": "newData.hasChildren(['answer', 'q', 'options']) && newData.child('answer').isNumber() && newData.child('answer').val() % 1 == 0 && newData.child('answer').val() >= 0 && newData.child('answer').val() < newData.child('options').numChildren() && newData.child('options').numChildren() >= 2 && !newData.hasChild('results')",
+          ".validate": "newData.hasChildren(['answer', 'q', 'options']) && newData.child('answer').isNumber() && newData.child('answer').val() % 1 == 0 && newData.child('answer').val() >= 0 && newData.child('answer').val() <= 10 && newData.child('options').hasChildren() && !newData.hasChild('results')",
           "results": {
             ".write": "false"
           },
