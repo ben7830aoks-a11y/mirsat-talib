@@ -104,15 +104,23 @@ export async function verifyFirebaseIdToken(token, projectId = DEFAULT_PROJECT_I
 
 function checkRateLimit(uid) {
     const now = Date.now();
-    if (rateLimitMap.size > 5000) rateLimitMap.clear();
+    // Expire old identities instead of clearing the whole map: clearing it would
+    // reset every active user's quota when an attacker creates many identities.
+    if (rateLimitMap.size >= 5000) {
+        for (const [key, entry] of rateLimitMap) {
+            if (now - entry.windowStart >= RATE_WINDOW_MS) rateLimitMap.delete(key);
+        }
+    }
+
     const entry = rateLimitMap.get(uid);
     if (!entry || now - entry.windowStart >= RATE_WINDOW_MS) {
+        // Bound memory under high-cardinality traffic. Fail closed for new UIDs
+        // until an expired slot is available rather than evicting active quotas.
+        if (!entry && rateLimitMap.size >= 10000) return false;
         rateLimitMap.set(uid, { windowStart: now, count: 1 });
         return true;
     }
-    if (entry.count >= RATE_MAX_REQUESTS) {
-        return false;
-    }
+    if (entry.count >= RATE_MAX_REQUESTS) return false;
     entry.count++;
     return true;
 }
