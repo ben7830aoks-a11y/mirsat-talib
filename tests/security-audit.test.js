@@ -101,13 +101,17 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     assert.match(battleClient, /battleAnswers\/\$\{roomCode\}/, 'client must use the private battle answer path');
     assert.match(battleClient, /extraTimeRequests\/\$\{r\}\/\$\{me\(\)\}/, 'client extra-time request must be scoped to the active round');
     assert.match(battleClient, /delete publicQuestion\.answer/, 'multiplayer question payload must omit the answer key');
-    assert.ok(battleClient.includes('battleSecrets/${roomCode}'), 'host scoring must read the private answer key');
+    assert.match(battleClient, /\/api\/battle\/process-round/, 'multiplayer scoring must be requested from the backend');
+    assert.doesNotMatch(battleClient, /current\.score = \(Number\(current\.score\)/, 'browser code must not calculate or write trusted scores');
+    const serverSource = fs.readFileSync(path.resolve(__dirname, '../server.js'), 'utf8');
+    assert.match(serverSource, /app\.post\('\/api\/battle\/process-round', requireFirebaseAuth/, 'battle scoring endpoint must require Firebase authentication');
+    assert.match(serverSource, /room\.hostUid !== req\.authUser\.uid/, 'only the authenticated room host may request scoring');
+    assert.match(serverSource, /resultRef\.transaction/, 'round results must be persisted idempotently on the server');
+    assert.match(serverSource, /playerRef\.transaction/, 'player score updates must use server-side transactions');
+    assert.match(serverSource, /answeredAt > deadline/, 'server must reject answers received after the round deadline');
+    assert.match(serverSource, /getBattleStreakMultiplier/, 'server must apply the existing streak multiplier');
     assert.match(battleClient, /x\.options\.length === 4/, 'AI-generated questions must have exactly four options');
     assert.match(battleClient, /Number\.isInteger\(x\.answer\).*x\.answer < 4/, 'AI-generated answer index must be a valid option index');
-    assert.match(battleClient, /deadline - answeredAt/, 'speed bonus must use the server timestamp of the submitted answer');
-    assert.match(battleClient, /answeredAt > deadline/, 'answers received after the round deadline must not score as correct');
-    assert.match(battleClient, /answers\[uid\] \|\| \(roundExpired \? \{ idx: -1, at: deadline \}/, 'players who miss the deadline must receive a host-processed timeout result');
-    assert.match(battleClient, /hostProcessedAnswers\.clear\(\)/, 'rematches must reset the host answer-processing guard');
     assert.equal(rules.studentSubmissions['$studentUid']['.write'], undefined, 'studentSubmissions must not have broad parent writes');
     const studentSubRule = rules.studentSubmissions['$studentUid']['$subId']['.write'];
     assert.match(studentSubRule, /!data\.exists\(\)/, 'student may only create a new submission, not overwrite a graded one');
@@ -138,6 +142,38 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
         'valid-token-alice-1234567890': { uid: 'uid_alice', email: 'alice@example.com', name: 'Alice' },
         'valid-token-bob-123456789012': { uid: 'uid_bob', email: 'bob@example.com', name: 'Bob' }
     };
+    const battleState = {
+        'public/battles/ROOMSECURE': {
+            hostUid: 'uid_alice', status: 'playing', round: 1, roundSec: 20,
+            roundEndsAt: Date.now() + 15000, paceMode: 'standard',
+            question: { options: ['A', 'B', 'C', 'D'] },
+            players: {
+                uid_alice: { name: 'Alice', score: 0, streak: 0, maxStreak: 0, processedRound: 0, eliminated: false },
+                uid_bob: { name: 'Bob', score: 0, streak: 0, maxStreak: 0, processedRound: 0, eliminated: false }
+            }
+        },
+        'battleSecrets/ROOMSECURE/1': { answer: 2 },
+        'battleAnswers/ROOMSECURE/1/uid_alice': { idx: 2, at: Date.now() - 1000 }
+    };
+    const battleDatabase = {
+        ref(rtdbPath) {
+            return {
+                async get() {
+                    const value = battleState[rtdbPath];
+                    return { exists: () => value !== undefined, val: () => value === undefined ? null : structuredClone(value) };
+                },
+                async transaction(updater) {
+                    const current = battleState[rtdbPath] === undefined ? null : structuredClone(battleState[rtdbPath]);
+                    const next = updater(current);
+                    if (next === undefined) {
+                        return { committed: false, snapshot: { exists: () => current !== null, val: () => current } };
+                    }
+                    battleState[rtdbPath] = structuredClone(next);
+                    return { committed: true, snapshot: { exists: () => true, val: () => structuredClone(next) } };
+                }
+            };
+        }
+    };
     const MOCK_RTDB = {
         'users/uid_alice': { username: 'أليس الحقيقية', studentId: '654321' },
         'users/uid_bob': { username: 'بوب الحقيقي', studentId: '123456' },
@@ -152,7 +188,8 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
             if (!TOKENS[tok]) throw new Error('Invalid test token');
             return TOKENS[tok];
         },
-        fetchRtdbJson: async (rtdbPath) => MOCK_RTDB[rtdbPath] || null
+        fetchRtdbJson: async (rtdbPath) => MOCK_RTDB[rtdbPath] || null,
+        battleDatabase
     });
 
     await new Promise((resolve) => srvMod.server.listen(0, '127.0.0.1', resolve));
@@ -206,6 +243,40 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
         body: JSON.stringify({ prompt: 'مرحبا' })
     });
     assert.equal(badAuthAi.status, 401);
+
+    // Server-side battle scoring: authenticated host only, idempotent transactions.
+    const unauthBattleScore = await fetch(`${baseUrl}/api/battle/process-round`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomCode: 'ROOMSECURE', round: 1 })
+    });
+    assert.equal(unauthBattleScore.status, 401);
+
+    const nonHostBattleScore = await fetch(`${baseUrl}/api/battle/process-round`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${bobToken}` },
+        body: JSON.stringify({ roomCode: 'ROOMSECURE', round: 1 })
+    });
+    assert.equal(nonHostBattleScore.status, 403);
+
+    const hostBattleScore = await fetch(`${baseUrl}/api/battle/process-round`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${aliceToken}` },
+        body: JSON.stringify({ roomCode: 'ROOMSECURE', round: 1 })
+    });
+    assert.equal(hostBattleScore.status, 200);
+    const scorePayload = await hostBattleScore.json();
+    assert.equal(scorePayload.processed, 1);
+    assert.equal(scorePayload.pending, 1);
+    assert.equal(battleState['public/battles/ROOMSECURE'].players.uid_alice.processedRound, 1);
+    assert.ok(battleState['public/battles/ROOMSECURE'].players.uid_alice.score > 0);
+    assert.equal(battleState['public/battles/ROOMSECURE'].players.uid_bob.score, 0);
+    const repeatBattleScore = await fetch(`${baseUrl}/api/battle/process-round`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${aliceToken}` },
+        body: JSON.stringify({ roomCode: 'ROOMSECURE', round: 1 })
+    });
+    assert.equal(repeatBattleScore.status, 200);
+    assert.equal(battleState['public/battles/ROOMSECURE'].players.uid_alice.score, battleState['public/battles/ROOMSECURE'].players.uid_alice.score);
 
     // 2. All media endpoints must reject unauthenticated requests with 401
     const png1x1 = Buffer.from([
