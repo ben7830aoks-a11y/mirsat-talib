@@ -1804,71 +1804,23 @@
 
     async function revealCurrentRound() {
         if (!lastRoom || !isHost() || localMode || !lastRoom.question || lastRoom.question.revealed) return false;
-        const d = db();
         const round = Number(lastRoom.round) || 0;
         if (revealingRounds.has(round)) return false;
         revealingRounds.add(round);
         try {
-            // 1. Close reception of answers immediately
-            if (!lastRoom.answersClosed) {
-                await d.ref(`public/battles/${roomCode}`).update({ answersClosed: true });
-                lastRoom.answersClosed = true;
-            }
-
-            // 2. Wait for in-flight answer writes to complete in the database if needed
-            const activePlayers = Object.keys(lastRoom.players || {}).filter((uid) => !lastRoom.players[uid].eliminated);
-            let answered = 0;
-            try {
-                const snap = await d.ref(`battleAnswers/${roomCode}/${round}`).get();
-                answered = snap.exists() ? snap.numChildren() : 0;
-            } catch (_) {}
-
-            if (answered < activePlayers.length) {
-                // If some active players haven't answered yet, allow brief network settling time
-                await new Promise((resolve) => setTimeout(resolve, 1000));
-            }
-
-            // 3. Process round answers and compute scores on authoritative server
-            const scorePayload = await processHostRoundAnswers();
-            if (!scorePayload || scorePayload.pending > 0) {
-                status('جارٍ اعتماد نقاط الجولة على الخادم قبل عرض النتيجة...');
+            if (!window.BattleResultsSync || typeof window.BattleResultsSync.commitRoundResults !== 'function') {
+                status('ملف مزامنة نتائج المعركة غير محمّل.', true);
                 return false;
             }
-
-            // 4. Verify all active players have their score and processedRound saved in Firebase
-            const roomSnap = await d.ref(`public/battles/${roomCode}`).get();
-            const roomData = roomSnap.val() || lastRoom;
-            const roundPlayers = roomData.players || {};
-            const scoringIncomplete = Object.values(roundPlayers).some((player) =>
-                player && !player.eliminated && Number(player.processedRound || 0) < round
-            );
-            if (scoringIncomplete) {
-                status('الخادم لم يكمل تحديث لوحة النقاط بعد، ستتم إعادة المحاولة تلقائياً...');
-                return false;
-            }
-
-            // 5. Read verified results and publish round results + answer reveal
-            const secretSnap = await d.ref(`battleSecrets/${roomCode}/${round}`).get();
-            const secret = secretSnap.val() || {};
-            if (!Number.isInteger(secret.answer)) return false;
-            const resultsSnap = await d.ref(`battleSecrets/${roomCode}/${round}/results`).get();
-            const q = roomData.question || {};
-            await d.ref(`public/battles/${roomCode}/roundResults/${round}`).set({
-                answer: secret.answer,
-                explanation: secret.explanation || '',
-                q: q.q || secret.q || '',
-                options: q.options || secret.options || [],
-                results: resultsSnap.val() || {}
+            return await window.BattleResultsSync.commitRoundResults({
+                db: db(),
+                roomCode,
+                round,
+                room: lastRoom,
+                processScores: processHostRoundAnswers,
+                setStatus: status,
+                errorText: errText
             });
-            await d.ref(`public/battles/${roomCode}/question`).update({
-                answer: secret.answer,
-                explanation: secret.explanation || '',
-                revealed: true
-            });
-            return true;
-        } catch (err) {
-            status('تعذر إظهار نتيجة الجولة: ' + errText(err), true);
-            return false;
         } finally {
             revealingRounds.delete(round);
         }
