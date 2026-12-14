@@ -154,7 +154,9 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
             }
         },
         'battleSecrets/ROOMSECURE/1': { answer: 2 },
-        'battleAnswers/ROOMSECURE/1/uid_alice': { idx: 2, at: Date.now() - 1000 }
+        'battleAnswers/ROOMSECURE/1/uid_alice': { idx: 2, at: Date.now() - 1000 },
+        'public/battles/ROOMSECURE/players/uid_alice': { name: 'Alice', score: 0, streak: 0, maxStreak: 0, processedRound: 0, eliminated: false },
+        'public/battles/ROOMSECURE/players/uid_bob': { name: 'Bob', score: 0, streak: 0, maxStreak: 0, processedRound: 0, eliminated: false }
     };
     const battleDatabase = {
         ref(rtdbPath) {
@@ -268,9 +270,9 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     const scorePayload = await hostBattleScore.json();
     assert.equal(scorePayload.processed, 1);
     assert.equal(scorePayload.pending, 1);
-    assert.equal(battleState['public/battles/ROOMSECURE'].players.uid_alice.processedRound, 1);
-    assert.ok(battleState['public/battles/ROOMSECURE'].players.uid_alice.score > 0);
-    assert.equal(battleState['public/battles/ROOMSECURE'].players.uid_bob.score, 0);
+    assert.equal(battleState['public/battles/ROOMSECURE/players/uid_alice'].processedRound, 1);
+    assert.ok(battleState['public/battles/ROOMSECURE/players/uid_alice'].score > 0);
+    assert.equal(battleState['public/battles/ROOMSECURE/players/uid_bob'].score, 0);
     const scoreAfterFirstRun = battleState['public/battles/ROOMSECURE'].players.uid_alice.score;
     const repeatBattleScore = await fetch(`${baseUrl}/api/battle/process-round`, {
         method: 'POST',
