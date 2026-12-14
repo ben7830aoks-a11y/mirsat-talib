@@ -12,8 +12,26 @@
       "$uid": {
         ".write": "auth != null && auth.uid == $uid",
         ".validate": "newData.hasChildren(['username'])",
-        "$other": {
-          ".validate": false
+        "studentId": {
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().matches(/^\\d{6}$/))"
+        },
+        "name": {
+          ".validate": "!newData.exists() || newData.isString()"
+        },
+        "online": {
+          ".validate": "!newData.exists() || newData.isBoolean()"
+        },
+        "lastSeen": {
+          ".validate": "!newData.exists() || newData.isNumber()"
+        },
+        "avatar": {
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 16)"
+        },
+        "gender": {
+          ".validate": "!newData.exists() || (newData.isString() && (newData.val() == 'male' || newData.val() == 'female'))"
+        },
+        "createdAt": {
+          ".validate": "!newData.exists() || newData.isNumber()"
         }
       }
     },
