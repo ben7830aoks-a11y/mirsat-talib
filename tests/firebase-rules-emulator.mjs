@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { ref, set, update, get } from 'firebase/database';
+
+const projectId = 'demo-mirsat';
+const rules = fs.readFileSync(new URL('../database.rules.json', import.meta.url), 'utf8');
+const now = Date.now();
+
+const env = await initializeTestEnvironment({
+  projectId,
+  database: {
+    host: '127.0.0.1',
+    port: 9000,
+    rules
+  }
+});
+
+const player = env.authenticatedContext('player-1').database();
+const host = env.authenticatedContext('host-1').database();
+const outsider = env.authenticatedContext('outsider').database();
+const anonymous = env.unauthenticatedContext().database();
+
+try {
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.database();
+    await set(ref(db), {
+      publicProfiles: {
+        'player-1': { username: 'player', studentId: '123456' }
+      },
+      public: {
+        studyRoom: {
+          'general-study-room': {
+            members: { 'player-1': { uid: 'player-1' } },
+            pomodoro: { running: false }
+          }
+        },
+        battles: {
+          ROOM01: {
+            hostUid: 'host-1',
+            status: 'playing',
+            maxPlayers: 4,
+            round: 1,
+            roundSec: 20,
+            roundEndsAt: now + 20000,
+            question: { answer: 1 },
+            players: {
+              'host-1': { name: 'Host', score: 0, team: 'A', streak: 0, maxStreak: 0, processedRound: 0, eliminated: false },
+              'player-1': { name: 'Player', score: 0, team: 'B', streak: 0, maxStreak: 0, processedRound: 0, eliminated: false }
+            },
+            answers: {}
+          }
+        }
+      },
+      conversations: {
+        group1: {
+          createdBy: 'host-1',
+          members: { 'host-1': true, 'player-1': true }
+        }
+      },
+      messages: {}
+    });
+  });
+
+  await assertFails(get(ref(anonymous, 'publicProfiles/player-1')), 'anonymous users must not read public profile records');
+  await assertSucceeds(get(ref(player, 'publicProfiles/player-1')), 'authenticated profile lookup must remain available');
+
+  await assertFails(set(ref(outsider, 'public/studyRoom/general-study-room/pomodoro'), { running: true }), 'non-members must not control room pomodoro');
+  await assertSucceeds(set(ref(player, 'public/studyRoom/general-study-room/pomodoro'), { running: true }), 'room members must retain shared pomodoro access');
+
+  await assertFails(update(ref(player, 'public/battles/ROOM01/players/player-1'), { score: 999 }), 'players must not change their own score');
+  await assertFails(update(ref(player, 'public/battles/ROOM01/players/player-1'), { processedRound: 1 }), 'players must not forge processed-round state');
+  await assertSucceeds(update(ref(host, 'public/battles/ROOM01/players/player-1'), {
+    score: 12,
+    streak: 1,
+    maxStreak: 1,
+    processedRound: 1
+  }), 'the room host must be able to apply a verified result');
+
+  await assertSucceeds(set(ref(player, 'public/battles/ROOM01/answers/1/player-1'), { idx: 1, at: Date.now() }), 'a room member may submit one answer');
+  await assertFails(set(ref(player, 'public/battles/ROOM01/answers/1/player-1'), { idx: 0, at: Date.now() }), 'an answer must not be overwritten');
+  await assertFails(set(ref(outsider, 'public/battles/ROOM01/answers/1/outsider'), { idx: 1, at: Date.now() }), 'non-members must not submit answers');
+  await assertFails(set(ref(player, 'public/battles/ROOM01/answers/1/player-1'), { idx: 1, at: Date.now(), correct: true, earned: 1000 }), 'clients must not submit trusted correctness or score fields');
+
+  await assertFails(set(ref(outsider, 'messages/group1/msg1'), {
+    senderId: 'outsider',
+    senderUid: 'outsider',
+    text: 'unauthorized',
+    createdAt: Date.now()
+  }), 'non-members must not write conversation messages');
+  await assertSucceeds(set(ref(player, 'messages/group1/msg2'), {
+    senderId: 'player',
+    senderUid: 'player-1',
+    text: 'authorized',
+    createdAt: Date.now()
+  }), 'conversation members must retain message access');
+
+  console.log('Firebase Realtime Database emulator rules: all authorization checks passed.');
+} finally {
+  await env.cleanup();
+}
