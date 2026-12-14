@@ -137,6 +137,24 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
         await new Promise((resolve) => srvMod.server.close(() => resolve()));
     });
 
+    // CORS must allow the actual Pages origin but must not trust arbitrary hosted tenants.
+    const trustedPreflight = await fetch(`${baseUrl}/api/images`, {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://ben7830aoks-a11y.github.io', 'Access-Control-Request-Method': 'POST' }
+    });
+    assert.equal(trustedPreflight.status, 204);
+    assert.equal(trustedPreflight.headers.get('access-control-allow-origin'), 'https://ben7830aoks-a11y.github.io');
+
+    for (const origin of ['https://attacker.github.io', 'https://untrusted.run.app']) {
+        const untrustedPreflight = await fetch(`${baseUrl}/api/images`, {
+            method: 'OPTIONS',
+            headers: { Origin: origin, 'Access-Control-Request-Method': 'POST' }
+        });
+        assert.equal(untrustedPreflight.status, 204);
+        assert.equal(untrustedPreflight.headers.get('access-control-allow-origin'), null,
+            `CORS must not trust arbitrary hosted origin: ${origin}`);
+    }
+
     // 1. All AI routes must return 401 when unauthenticated or given an invalid token
     for (const ep of ['/api/ai-proxy', '/api/ai-grade-paper', '/api/ai-video-assist', '/api/ai-transcribe', '/api/ai-tts']) {
         const res = await fetch(`${baseUrl}${ep}`, {
