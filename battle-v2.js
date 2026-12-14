@@ -1016,10 +1016,19 @@
             const q = lastRoom.question || {};
             let correctIdx = Number.isInteger(q.answer) ? q.answer : 0;
             if (!localMode) {
-                const secretSnap = await db().ref(`battleSecrets/${roomCode}/${r}`).get();
-                const secret = secretSnap.val() || {};
-                if (!Number.isInteger(secret.answer)) return;
-                correctIdx = secret.answer;
+                try {
+                    const secretSnap = await db().ref(`battleSecrets/${roomCode}/${r}`).get();
+                    const secret = secretSnap.val() || {};
+                    if (!Number.isInteger(secret.answer)) {
+                        botAnswerScheduled.delete(scheduleKey);
+                        return;
+                    }
+                    correctIdx = secret.answer;
+                } catch (err) {
+                    botAnswerScheduled.delete(scheduleKey);
+                    status('تعذر تحميل سؤال المنافس الذكي: ' + errText(err), true);
+                    return;
+                }
             }
             const optsLen = (q.options || []).length || 4;
             const botCorrect = Math.random() < accRate;
