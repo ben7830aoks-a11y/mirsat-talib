@@ -837,7 +837,6 @@
         // limitToLast can silently omit history from the chat view.
         msgRef = d.ref('messages/' + activeConvId);
         msgRef.on('value', (snap) => {
-            if (activeConvId !== (msgRef && msgRef.key ? activeConvId : activeConvId)) return;
             const box = $('pmMessages');
             if (!box) return;
             box.innerHTML = '';
