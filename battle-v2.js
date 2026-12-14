@@ -1318,11 +1318,15 @@
             throw new Error('لم يتم العثور على سؤال صالح لهذه الجولة. تحقق من بنك الأسئلة ثم أعد المحاولة.');
         }
         if (localMode) {
-            lastRoom.status = 'playing';
-            lastRoom.round = n;
-            lastRoom.question = q;
-            lastRoom.roundSec = roundSec;
-            lastRoom.roundEndsAt = endsAt;
+            const endsAt = battleNow() + roundSec * 1000;
+            Object.assign(lastRoom, {
+                status: 'playing',
+                round: n,
+                question: q,
+                roundSec,
+                roundEndsAt: endsAt,
+                answersClosed: false
+            });
             onRoomStateUpdated(true);
         } else {
             const d = db();
@@ -1339,10 +1343,13 @@
             }
             // The authenticated backend starts the round and sets roundEndsAt
             // from its own clock; host-device time is not authoritative.
-            lastRoom.status = 'playing';
-            lastRoom.round = n;
-            lastRoom.question = publicQuestion;
-            lastRoom.roundSec = roundSec;
+            Object.assign(lastRoom, {
+                status: 'playing',
+                round: n,
+                question: publicQuestion,
+                roundSec,
+                answersClosed: false
+            });
             onRoomStateUpdated(true);
         }
     }
@@ -1444,7 +1451,7 @@
         if (!lastRoom || lastRoom.status !== 'playing' || lastRoom.answersClosed || (lastRoom.question && lastRoom.question.revealed)) return;
         // Reject a late manual tap locally; the server scores submitted answers using its
         // own receipt timestamp to avoid host-device clock drift causing false zeroes.
-        if (!timedOut && battleNow() > getEffectiveRoundEndsAt()) {
+        if (!timedOut && Date.now() > getEffectiveRoundEndsAt()) {
             status('انتهى وقت الإجابة لهذه الجولة.', true);
             return;
         }
@@ -1718,6 +1725,12 @@
         clearTimeout(autoAdvanceTimer);
         autoAdvanceTimer = null;
         try {
+            if (!localMode) {
+                if (!lastRoom.question || !lastRoom.question.revealed) {
+                    const ok = await revealCurrentRound();
+                    if (!ok) return;
+                }
+            }
             const finishNow = shouldFinishSuddenDeath(lastRoom) || lastRoom.round >= (lastRoom.rounds || 5);
             if (localMode) {
                 if (finishNow) {
@@ -1783,7 +1796,7 @@
         if (hostAnswerProcessing) return hostAnswerProcessing;
         hostAnswerProcessing = processHostRoundAnswersInternal();
         try {
-            await hostAnswerProcessing;
+            return await hostAnswerProcessing;
         } finally {
             hostAnswerProcessing = null;
         }
@@ -1796,15 +1809,33 @@
         if (revealingRounds.has(round)) return false;
         revealingRounds.add(round);
         try {
-            await d.ref(`public/battles/${roomCode}`).update({ answersClosed: true });
-            // Round end is the scoring checkpoint: let answer writes settle, then
-            // have the trusted server commit scores before publishing the results.
-            await new Promise((resolve) => setTimeout(resolve, 2000));
+            // 1. Close reception of answers immediately
+            if (!lastRoom.answersClosed) {
+                await d.ref(`public/battles/${roomCode}`).update({ answersClosed: true });
+                lastRoom.answersClosed = true;
+            }
+
+            // 2. Wait for in-flight answer writes to complete in the database if needed
+            const activePlayers = Object.keys(lastRoom.players || {}).filter((uid) => !lastRoom.players[uid].eliminated);
+            let answered = 0;
+            try {
+                const snap = await d.ref(`battleAnswers/${roomCode}/${round}`).get();
+                answered = snap.exists() ? snap.numChildren() : 0;
+            } catch (_) {}
+
+            if (answered < activePlayers.length) {
+                // If some active players haven't answered yet, allow brief network settling time
+                await new Promise((resolve) => setTimeout(resolve, 1000));
+            }
+
+            // 3. Process round answers and compute scores on authoritative server
             const scorePayload = await processHostRoundAnswers();
             if (!scorePayload || scorePayload.pending > 0) {
                 status('جارٍ اعتماد نقاط الجولة على الخادم قبل عرض النتيجة...');
                 return false;
             }
+
+            // 4. Verify all active players have their score and processedRound saved in Firebase
             const roomSnap = await d.ref(`public/battles/${roomCode}`).get();
             const roomData = roomSnap.val() || lastRoom;
             const roundPlayers = roomData.players || {};
@@ -1815,6 +1846,8 @@
                 status('الخادم لم يكمل تحديث لوحة النقاط بعد، ستتم إعادة المحاولة تلقائياً...');
                 return false;
             }
+
+            // 5. Read verified results and publish round results + answer reveal
             const secretSnap = await d.ref(`battleSecrets/${roomCode}/${round}`).get();
             const secret = secretSnap.val() || {};
             if (!Number.isInteger(secret.answer)) return false;
@@ -1877,7 +1910,6 @@
         if (hostAdvanceLock || !lastRoom || !isHost() || lastRoom.status !== 'playing' || localMode) return;
         const d = db();
         await applyHostExtraTimeRequests();
-        await processHostRoundAnswers();
         const now = battleNow();
         const r = lastRoom.round;
         const activePlayers = Object.keys(lastRoom.players || {}).filter((uid) => !lastRoom.players[uid].eliminated);
@@ -1889,14 +1921,19 @@
 
         const allDone = activePlayers.length > 0 && answered >= activePlayers.length;
         const timeUp = now >= (lastRoom.roundEndsAt || 0);
-        if (allDone || timeUp) {
-            const revealed = lastRoom.question && lastRoom.question.revealed ? true : await revealCurrentRound();
-            if (!revealed) return;
+
+        if (!allDone && !timeUp) {
+            await processHostRoundAnswers();
+            return;
         }
-        if ((allDone || timeUp) && !autoAdvanceTimer && explanationOpenedRound !== r) {
+
+        const revealed = lastRoom.question && lastRoom.question.revealed ? true : await revealCurrentRound();
+        if (!revealed) return;
+
+        if (!autoAdvanceTimer && explanationOpenedRound !== r) {
             autoAdvanceTimer = setTimeout(() => {
                 if (explanationOpenedRound !== r) advanceRoundOrFinish();
-            }, allDone ? 3000 : 1800);
+            }, allDone ? 3000 : 2500);
         }
     }
 
@@ -2089,8 +2126,9 @@
         const players = lastRoom.players || {};
         const sums = { A: 0, B: 0 };
         Object.keys(players).forEach((u) => {
-            const t = players[u].team;
-            if (t) sums[t] = (sums[t] || 0) + (Number(players[u].score) || 0);
+            const p = players[u] || {};
+            const t = String(p.team || 'A').toUpperCase() === 'B' ? 'B' : 'A';
+            sums[t] = (sums[t] || 0) + (Number(p.score) || 0);
         });
 
         const scoresEl = $('ar2Scores');
@@ -2209,8 +2247,9 @@
         const players = lastRoom.players || {};
         const sums = { A: 0, B: 0 };
         Object.keys(players).forEach((u) => {
-            const t = players[u].team;
-            if (t) sums[t] = (sums[t] || 0) + (Number(players[u].score) || 0);
+            const p = players[u] || {};
+            const t = String(p.team || 'A').toUpperCase() === 'B' ? 'B' : 'A';
+            sums[t] = (sums[t] || 0) + (Number(p.score) || 0);
         });
 
         const sortedPlayers = Object.keys(players)

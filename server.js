@@ -2678,17 +2678,22 @@ app.post('/api/battle/process-round', requireFirebaseAuth, battleProcessLimiter,
       const streak = correct ? (Number(player.streak) || 0) + 1 : 0;
       const earned = correct ? Math.round((10 + speedBonus) * getBattleStreakMultiplier(streak)) : 0;
       const resultRef = battleDb.ref(`battleSecrets/${roomCode}/${round}/results/${uid}`);
-      const resultTxn = await resultRef.transaction((current) => current || ({
-        idx: Number.isInteger(chosenIndex) ? chosenIndex : -1,
-        correct,
-        timedOut,
-        earned,
-        speedBonus,
-        multiplier: getBattleStreakMultiplier(streak),
-        streak,
-        maxStreak: Math.max(Number(player.maxStreak) || 0, streak),
-        eliminated: !correct && room.paceMode === 'sudden_death'
-      }));
+      const resultTxn = await resultRef.transaction((current) => {
+        if (current && Number(current.idx) >= 0 && Number(player.processedRound) >= round) {
+          return current;
+        }
+        return {
+          idx: Number.isInteger(chosenIndex) ? chosenIndex : -1,
+          correct,
+          timedOut,
+          earned,
+          speedBonus,
+          multiplier: getBattleStreakMultiplier(streak),
+          streak,
+          maxStreak: Math.max(Number(player.maxStreak) || 0, streak),
+          eliminated: !correct && room.paceMode === 'sudden_death'
+        };
+      });
       const result = resultTxn.snapshot && resultTxn.snapshot.val();
       if (!result) continue;
 
