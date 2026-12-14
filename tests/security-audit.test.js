@@ -29,7 +29,7 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     );
     assert.equal(
         rules.studentIndex['$studentId']['.validate'],
-        'newData.isString() && newData.val() === auth.uid'
+        'newData.isString() && newData.val() == auth.uid'
     );
 
     // Invite records use fromUid in battle/group flows; allow sender creation
