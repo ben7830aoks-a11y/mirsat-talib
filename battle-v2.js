@@ -1185,6 +1185,19 @@
     /* ---------- Start / Rematch ---------- */
     async function startMatchCommon(cfgOverride) {
         if (!lastRoom || startingMatchLock) return;
+        // Fail early with an actionable message instead of cascading null DB errors.
+        if (!localMode && (!roomCode || !db())) {
+            status('تعذر بدء المعركة: اتصال قاعدة Firebase غير جاهز. أعد تسجيل الدخول وتحقق من إعداد قاعدة البيانات.', true);
+            return;
+        }
+        if (!localMode && !realUid()) {
+            status('تعذر بدء المعركة: جلسة تسجيل الدخول غير صالحة. سجّل الدخول مجدداً.', true);
+            return;
+        }
+        if (!isHost()) {
+            status('المضيف فقط يستطيع بدء المعركة.', true);
+            return;
+        }
         startingMatchLock = true;
         const cfg = cfgOverride || {
             domain: lastRoom.domain || 'mixed',
@@ -1284,10 +1297,16 @@
     };
 
     async function beginRound(n) {
-        if (!lastRoom) return;
+        if (!lastRoom) throw new Error('غرفة المعركة لم تعد متاحة.');
+        if (!Number.isInteger(Number(n)) || Number(n) < 1) throw new Error('رقم الجولة غير صالح.');
+        if (!localMode && (!roomCode || !db())) throw new Error('قاعدة Firebase غير متاحة لبدء الجولة.');
         const domain = lastRoom.domain || 'mixed';
         const roundSec = lastRoom.roundSec || 20;
         const q = pickRoundQuestion(n, domain);
+        if (!q || typeof q.q !== 'string' || !Array.isArray(q.options) || q.options.length < 2 ||
+            !Number.isInteger(Number(q.answer)) || Number(q.answer) < 0 || Number(q.answer) >= q.options.length) {
+            throw new Error('لم يتم العثور على سؤال صالح لهذه الجولة. تحقق من بنك الأسئلة ثم أعد المحاولة.');
+        }
         const endsAt = Date.now() + roundSec * 1000;
 
         if (localMode) {
