@@ -52,9 +52,16 @@
     }
 
     function normalizeTimestamp(rawVal) {
-        if (typeof rawVal === 'number' && Number.isFinite(rawVal)) return rawVal;
-        const parsed = Number(rawVal);
-        return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+        if (typeof rawVal === 'number' && Number.isFinite(rawVal) && rawVal > 0) return rawVal;
+        if (typeof rawVal === 'string') {
+            const trimmed = rawVal.trim();
+            if (!trimmed) return 0;
+            const parsedNum = Number(trimmed);
+            if (Number.isFinite(parsedNum) && parsedNum > 0) return parsedNum;
+            const parsedDate = Date.parse(trimmed);
+            if (Number.isFinite(parsedDate) && parsedDate > 0) return parsedDate;
+        }
+        return 0;
     }
 
     function normalizeNotificationRecord(id, raw, sourcePath) {
@@ -65,6 +72,7 @@
         if (!type) {
             if (sourcePath === 'public/invites') type = 'battle_invite';
             else if (sourcePath === 'public/groupInvites') type = 'group_invite';
+            else if (data.submissionId) type = 'exam_submission';
             else if (data.conversationId || data.chatId || data.preview) type = 'message';
             else type = 'friend_request';
         }
@@ -82,6 +90,9 @@
 
         const chatId = String(data.chatId || data.conversationId || '').trim();
         const conversationId = String(data.conversationId || data.chatId || '').trim();
+        const submissionId = String(data.submissionId || '').trim();
+        const roomCode = String(data.roomCode || '').trim().toUpperCase();
+        const roomName = cleanText(data.roomName || '', 60);
         const status = String(data.status || (type === 'battle_invite' || type === 'group_invite' || type === 'friend_request' ? 'pending' : '')).trim();
         const timestamp = normalizeTimestamp(data.timestamp || data.createdAt || data.ts);
 
@@ -94,7 +105,7 @@
 
         const preview = type === 'message'
             ? buildMessagePreview(data.preview != null ? data.preview : data.text, 72)
-            : cleanText(data.preview || '', 80);
+            : cleanText(data.preview || '', 110);
 
         return {
             id: key,
@@ -105,6 +116,9 @@
             preview,
             chatId,
             conversationId,
+            submissionId,
+            roomCode,
+            roomName,
             gname: cleanText(data.gname || data.groupName || '', 48),
             gid: String(data.gid || (type === 'group_invite' ? key : '')).trim(),
             read,
@@ -122,6 +136,21 @@
         if (item.type === 'group_invite') return !item.read && item.status !== 'declined' && item.status !== 'accepted';
         if (item.type === 'friend_request') return !item.read && item.status !== 'declined' && item.status !== 'accepted';
         return !item.read;
+    }
+
+    function filterExistingNotificationSources(id, requestedSources, notifsPublic, notifsRoot) {
+        const key = String(id || '').trim();
+        if (!key) return [];
+        const hasPub = Boolean(notifsPublic && Object.prototype.hasOwnProperty.call(notifsPublic, key) && notifsPublic[key]);
+        const hasRoot = Boolean(notifsRoot && Object.prototype.hasOwnProperty.call(notifsRoot, key) && notifsRoot[key]);
+        const candidates = Array.isArray(requestedSources) && requestedSources.length
+            ? requestedSources
+            : ['public/notifications', 'notifications'];
+        return candidates.filter((base) => {
+            if (base === 'public/notifications') return hasPub;
+            if (base === 'notifications') return hasRoot;
+            return false;
+        });
     }
 
     function dedupeNotifications(items) {
@@ -204,16 +233,18 @@
             return {
                 icon: '🤝',
                 titleText: `${sender} أرسل لك طلب صداقة`,
-                snippetText: sidText || n.preview || 'أضافك إلى قائمة أصدقائه',
+                snippetText: sidText || n.preview || 'أضافك إلى قائمة أصدقائك',
                 actionHint: n.status === 'accepted' ? 'تمت الإضافة إلى أصدقائك' : (n.status === 'declined' ? 'تم تجاهل الطلب' : ''),
                 toastText: `🤝 طلب صداقة جديد من ${sender}`
             };
         }
         if (n.type === 'battle_invite') {
+            const roomPart = n.roomName || (n.roomCode ? `غرفة #${n.roomCode}` : 'تحدٍّ مباشر في ساحة المعركة');
+            const codePart = n.roomCode && n.roomName ? ` (${n.roomCode})` : '';
             return {
                 icon: '⚔️',
                 titleText: `${sender} دعاك إلى معركة`,
-                snippetText: 'تحدٍّ مباشر في ساحة المعركة',
+                snippetText: `${roomPart}${codePart}`,
                 actionHint: '',
                 toastText: `⚔️ دعوة معركة من ${sender}`
             };
@@ -227,6 +258,24 @@
                 toastText: `👥 دعوة غروب من ${sender}`
             };
         }
+        if (n.type === 'exam_submission') {
+            return {
+                icon: '📝',
+                titleText: `سلّم ${sender} حل تمرين للمراجعة`,
+                snippetText: n.preview || 'ورقة حل جديدة بانتظار التقييم',
+                actionHint: 'انقر لفتح التمارين والتصحيح',
+                toastText: `📝 حل جديد من ${sender}`
+            };
+        }
+        if (n.type === 'exam_graded') {
+            return {
+                icon: '👑',
+                titleText: `تم تقييم ورقة إجابتك`,
+                snippetText: n.preview || 'اطلع على الدرجة وملاحظات الأستاذ',
+                actionHint: 'انقر لعرض النتيجة',
+                toastText: '👑 تم تصحيح ورقة إجابتك'
+            };
+        }
         return {
             icon: '🔔',
             titleText: n.preview || 'إشعار جديد',
@@ -238,8 +287,10 @@
 
     return {
         buildMessagePreview,
+        normalizeTimestamp,
         normalizeNotificationRecord,
         isNotificationUnread,
+        filterExistingNotificationSources,
         dedupeNotifications,
         sortNotifications,
         countUnreadNotifications,

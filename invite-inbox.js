@@ -147,18 +147,22 @@
     async function writeNotificationPatch(id, sources, patch) {
         const d = db();
         const u = uid();
+        const utils = U();
         if (!id || !patch) return;
 
-        // Optimistically update local cache for responsive UI
+        const targetPaths = utils && typeof utils.filterExistingNotificationSources === 'function'
+            ? utils.filterExistingNotificationSources(id, sources, notifsPublic, notifsRoot)
+            : (Array.isArray(sources) ? sources : []).filter((s) =>
+                (s === 'public/notifications' && !!notifsPublic[id]) || (s === 'notifications' && !!notifsRoot[id])
+            );
+
+        // Optimistically update only existing source caches (never conjure phantom nodes)
         if (notifsPublic[id]) notifsPublic[id] = Object.assign({}, notifsPublic[id], patch);
         if (notifsRoot[id]) notifsRoot[id] = Object.assign({}, notifsRoot[id], patch);
         render();
+        dispatchBellUpdate();
 
-        if (!d || !u) return;
-        const paths = Array.isArray(sources) && sources.length
-            ? sources.filter((s) => s === 'notifications' || s === 'public/notifications')
-            : ['public/notifications', 'notifications'];
-        const targetPaths = paths.length ? paths : ['public/notifications', 'notifications'];
+        if (!d || !u || !targetPaths.length) return;
         await Promise.allSettled(
             targetPaths.map((base) => d.ref(base + '/' + u + '/' + id).update(patch))
         );
@@ -179,9 +183,8 @@
         const items = getAllNormalizedItems();
         const utils = U();
         if (!utils) return;
-        const targets = items.filter((n) =>
-            (n.type === 'message' || n.type === 'friend_request') && utils.isNotificationUnread(n)
-        );
+        const markableTypes = new Set(['message', 'friend_request', 'exam_submission', 'exam_graded']);
+        const targets = items.filter((n) => markableTypes.has(n.type) && utils.isNotificationUnread(n));
         if (!targets.length) return;
         await Promise.allSettled(targets.map((n) => markNotificationRead(n)));
     }
@@ -211,6 +214,14 @@
         const type = String((payload && payload.type) || 'message').trim();
         const chatId = String((payload && (payload.chatId || payload.conversationId)) || '').trim();
         const conversationId = String((payload && (payload.conversationId || payload.chatId)) || '').trim();
+        const messageId = String((payload && payload.messageId) || '').trim();
+        const submissionId = String((payload && payload.submissionId) || '').trim();
+
+        if (type === 'message' && (!conversationId || !messageId)) {
+            console.warn('[notifications] skipped message notification without committed conversationId/messageId');
+            return false;
+        }
+
         const tsVal = (firebase.database && firebase.database.ServerValue && firebase.database.ServerValue.TIMESTAMP)
             ? firebase.database.ServerValue.TIMESTAMP
             : Date.now();
@@ -228,6 +239,7 @@
             status: String((payload && payload.status) || (type === 'friend_request' ? 'pending' : '')),
             timestamp: tsVal
         };
+        if (submissionId) record.submissionId = submissionId;
 
         let key = '';
         try {
@@ -463,8 +475,9 @@
         header.appendChild(title);
 
         if (n > 0) {
+            const markableTypes = new Set(['message', 'friend_request', 'exam_submission', 'exam_graded']);
             const hasMarkable = utils && items.some((it) =>
-                (it.type === 'message' || it.type === 'friend_request') && utils.isNotificationUnread(it)
+                markableTypes.has(it.type) && utils.isNotificationUnread(it)
             );
             if (hasMarkable) {
                 const markAllBtn = document.createElement('button');
@@ -479,7 +492,7 @@
         panel.appendChild(header);
 
         const visibleItems = utils
-            ? items.filter((it) => utils.isNotificationUnread(it) || it.type === 'message' || it.type === 'friend_request').slice(0, 20)
+            ? items.filter((it) => utils.isNotificationUnread(it) || it.type === 'message' || it.type === 'friend_request' || it.type === 'exam_submission' || it.type === 'exam_graded').slice(0, 20)
             : [];
 
         if (!visibleItems.length) {
@@ -496,26 +509,95 @@
                 panel.appendChild(renderMessageRow(it, disp, utils));
             } else if (it.type === 'friend_request') {
                 panel.appendChild(renderFriendRequestRow(it, disp, utils));
+            } else if (it.type === 'exam_submission' || it.type === 'exam_graded') {
+                const unread = utils.isNotificationUnread(it);
+                const row = document.createElement('div');
+                row.className = 'inv-item inv-item-message ' + (unread ? 'is-unread' : 'is-read');
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'inv-msg-btn';
+                const top = document.createElement('div');
+                top.className = 'inv-meta-row';
+                const titleSpan = document.createElement('span');
+                titleSpan.className = 'inv-item-title';
+                titleSpan.textContent = `${disp.icon} ${disp.titleText}`;
+                const rightMeta = document.createElement('span');
+                rightMeta.className = 'inv-item-time';
+                if (unread) {
+                    const dot = document.createElement('span');
+                    dot.className = 'inv-unread-dot';
+                    rightMeta.appendChild(dot);
+                }
+                const rel = utils.formatRelativeTime(it.timestamp);
+                if (rel) {
+                    const t = document.createElement('span');
+                    t.textContent = rel;
+                    rightMeta.appendChild(t);
+                }
+                top.append(titleSpan, rightMeta);
+                const snip = document.createElement('div');
+                snip.className = 'inv-snippet';
+                snip.textContent = disp.snippetText;
+                const hint = document.createElement('div');
+                hint.className = 'inv-hint';
+                hint.textContent = disp.actionHint;
+                btn.append(top, snip, hint);
+                btn.onclick = async () => {
+                    await markNotificationRead(it);
+                    toggle(false);
+                    if (typeof window.openExamsCenter === 'function') window.openExamsCenter();
+                    else if (typeof showMainSection === 'function') showMainSection('exams', $('navExams'));
+                };
+                row.appendChild(btn);
+                panel.appendChild(row);
             } else if (it.type === 'battle_invite') {
                 if (it.status !== 'pending') return;
+                const inviteText = disp.snippetText
+                    ? `${disp.icon} ${disp.titleText} — ${disp.snippetText}`
+                    : `${disp.icon} ${disp.titleText}`;
                 panel.appendChild(renderInviteRow(
-                    `${disp.icon} ${disp.titleText}`,
-                    () => {
-                        window.ar2AcceptInvite && window.ar2AcceptInvite(it.id, it.raw);
-                        if (window.openArenaV2) window.openArenaV2();
-                        toggle(false);
+                    inviteText,
+                    async (ev) => {
+                        const btnEl = ev && ev.currentTarget;
+                        if (btnEl) btnEl.disabled = true;
+                        try {
+                            let ok = true;
+                            if (typeof window.ar2AcceptInvite === 'function') {
+                                ok = await window.ar2AcceptInvite(it.id, it.raw);
+                            }
+                            if (ok !== false) {
+                                if (window.openArenaV2) window.openArenaV2();
+                                toggle(false);
+                            }
+                        } finally {
+                            if (btnEl) btnEl.disabled = false;
+                        }
                     },
-                    () => db() && uid() && db().ref('public/invites/' + uid() + '/' + it.id).update({ status: 'declined' })
+                    async () => {
+                        if (!db() || !uid()) return;
+                        await db().ref('public/invites/' + uid() + '/' + it.id).update({ status: 'declined' });
+                        dispatchBellUpdate();
+                    }
                 ));
             } else if (it.type === 'group_invite') {
                 panel.appendChild(renderInviteRow(
                     `${disp.icon} ${disp.titleText}`,
-                    () => {
-                        window.grpAcceptInvite && window.grpAcceptInvite(it.id, it.raw);
-                        if (window.openGroups) window.openGroups();
-                        toggle(false);
+                    async (ev) => {
+                        const btnEl = ev && ev.currentTarget;
+                        if (btnEl) btnEl.disabled = true;
+                        try {
+                            if (window.grpAcceptInvite) await window.grpAcceptInvite(it.id, it.raw);
+                            if (window.openGroups) window.openGroups();
+                            toggle(false);
+                        } finally {
+                            if (btnEl) btnEl.disabled = false;
+                        }
                     },
-                    () => db() && uid() && db().ref('public/groupInvites/' + uid() + '/' + it.id).remove()
+                    async () => {
+                        if (!db() || !uid()) return;
+                        await db().ref('public/groupInvites/' + uid() + '/' + it.id).remove();
+                        dispatchBellUpdate();
+                    }
                 ));
             }
         });
@@ -548,15 +630,31 @@
         }
     }
 
-    function bindRef(ref, cb) {
-        ref.on('value', cb, () => {});
+    function bindRef(ref, cb, label) {
+        const errCb = (err) => {
+            console.warn('[notifications] listener error (' + (label || 'ref') + '):', err && (err.code || err.message));
+        };
+        ref.on('value', cb, errCb);
         refs.push({ ref, cb });
     }
 
     function start(forceUid) {
         const d = db();
         const u = String(forceUid || uid() || '').trim();
-        if (!d || !u) return;
+        if (!d || !u) {
+            if (!u) {
+                detachRefs();
+                started = false;
+                startedUid = '';
+                battle = {};
+                groups = {};
+                notifsPublic = {};
+                notifsRoot = {};
+                render();
+                dispatchBellUpdate();
+            }
+            return;
+        }
         if (started && startedUid === u) return;
 
         detachRefs();
@@ -574,29 +672,32 @@
             snap.forEach((c) => { battle[c.key] = c.val() || {}; });
             render();
             notifyIfNew();
-        });
+            dispatchBellUpdate();
+        }, 'public/invites');
         bindRef(d.ref('public/groupInvites/' + u), (snap) => {
             groups = {};
             snap.forEach((c) => { groups[c.key] = c.val() || {}; });
             render();
             notifyIfNew();
-        });
+            dispatchBellUpdate();
+        }, 'public/groupInvites');
         bindRef(d.ref('public/notifications/' + u), (snap) => {
             notifsPublic = {};
             snap.forEach((c) => { notifsPublic[c.key] = c.val() || {}; });
             render();
             notifyIfNew();
             dispatchBellUpdate();
-        });
+        }, 'public/notifications');
         bindRef(d.ref('notifications/' + u), (snap) => {
             notifsRoot = {};
             snap.forEach((c) => { notifsRoot[c.key] = c.val() || {}; });
             render();
             notifyIfNew();
             dispatchBellUpdate();
-        });
+        }, 'notifications');
 
         render();
+        dispatchBellUpdate();
     }
 
     function dispatchBellUpdate() {
@@ -619,6 +720,11 @@
         markConversationNotificationsRead,
         markAllRead
     };
+
+    window.addEventListener('ssp:auth-changed', (e) => {
+        const nextUid = e && e.detail ? e.detail.uid : uid();
+        start(nextUid || '');
+    });
 
     document.addEventListener('click', () => {
         if (open) toggle(false);

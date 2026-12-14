@@ -2525,7 +2525,7 @@ app.post('/api/battle/process-round', requireFirebaseAuth, battleProcessLimiter,
     const players = room.players || {};
     const deadline = Number(room.roundEndsAt) || 0;
     const now = Date.now();
-    const roundExpired = deadline > 0 && now >= deadline;
+    const roundExpired = (deadline > 0 && now >= deadline) || room.answersClosed === true;
     const totalMs = Math.max(1000, (Number(room.roundSec) || 20) * 1000);
     let processed = 0;
     let pending = 0;

@@ -2955,6 +2955,8 @@ ${sciCtx}`;
             }
         }
 
+        let currentResponseListenerRef = null;
+
         window.acceptIncomingInvite = async function () {
             const inv = pendingBattleInviteObj;
             const banner = document.getElementById("incomingInviteBanner");
@@ -2966,6 +2968,37 @@ ${sciCtx}`;
             const roomName = inv.roomName || `غرفة #${targetRoom}`;
             const hostId = cleanKey(inv.fromUid || inv.fromId || "1001", "1001");
             const hostName = inv.fromName || "مضيف الغرفة";
+            const db = getSafeBattleDb();
+
+            if (db && typeof window.ar2AcceptInvite === "function") {
+                try {
+                    const roomSnap = await db.ref(`public/battles/${targetRoom}`).get();
+                    const roomVal = roomSnap && roomSnap.exists() ? (roomSnap.val() || {}) : null;
+                    const looksLikeArenaV2 = !!(roomVal && (
+                        roomVal.players || roomVal.maxPlayers || roomVal.paceMode || roomVal.roundSec
+                    ) && !Array.isArray(roomVal.teamB));
+                    if (!roomVal) {
+                        if (inv.inviteId && (actor.uid || actor.id)) {
+                            await db.ref(`public/invites/${actor.uid || actor.id}/${inv.inviteId}`).update({ status: "expired" }).catch(() => {});
+                        }
+                        wbToast("انتهت هذه الغرفة أو تم إغلاقها");
+                        pendingBattleInviteObj = null;
+                        return;
+                    }
+                    if (looksLikeArenaV2) {
+                        if (typeof window.openArenaV2 === "function") window.openArenaV2();
+                        await window.ar2AcceptInvite(inv.inviteId, {
+                            roomCode: targetRoom,
+                            roomName: roomVal.roomName || roomName,
+                            fromName: hostName,
+                            fromUid: inv.fromUid || roomVal.hostUid || "",
+                            status: "pending"
+                        });
+                        pendingBattleInviteObj = null;
+                        return;
+                    }
+                } catch (_) {}
+            }
 
             if (typeof jumpToSection === "function") {
                 jumpToSection("battleArena");
@@ -2977,7 +3010,6 @@ ${sciCtx}`;
             window.battleIsGuest = true;
             attachBattleRoomSyncListeners(targetRoom);
 
-            const db = getSafeBattleDb();
             if (db) {
                 try {
                     const roomSnap = await db.ref(`public/battles/${targetRoom}`).get();
@@ -3004,40 +3036,30 @@ ${sciCtx}`;
                         joinedAt: Date.now()
                     };
 
-                    const updatedTeamB = Array.isArray(existingRoomData.teamB) && existingRoomData.teamB.length
-                        ? existingRoomData.teamB.map((item, idx) => idx === 0 ? {
-                            ...item,
-                            name: actor.name,
-                            studentId: formatDisplayId(actor.id, "#2000"),
-                            isCustom: true
-                        } : item)
-                        : [{
-                            name: actor.name,
-                            studentId: formatDisplayId(actor.id, "#2000"),
-                            score: 0,
-                            isUser: false,
-                            isCustom: true
-                        }];
-
                     const guestUid = window.getCurrentUid ? window.getCurrentUid() : '';
-                    if (guestUid) {
-                        await db.ref(`public/battles/${targetRoom}/members/${guestUid}`).set({
+                    if (guestUid && (!existingRoomData.status || existingRoomData.status === "waiting")) {
+                        await db.ref(`public/battles/${targetRoom}/players/${guestUid}`).set({
                             name: actor.name,
-                            studentId: actor.id,
-                            joinedAt: firebase.database.ServerValue.TIMESTAMP
-                        });
+                            score: 0,
+                            team: "B",
+                            maxStreak: 0,
+                            streak: 0,
+                            eliminated: false,
+                            joinedAt: firebase.database.ServerValue.TIMESTAMP,
+                            processedRound: 0
+                        }).catch(() => {});
                     }
-                    await db.ref(`public/battles/${targetRoom}`).update({
-                        roomCode: targetRoom,
-                        roomName: existingRoomData.roomName || roomName,
-                        hostId: effectiveHostId,
-                        hostName: effectiveHostName,
-                        opponent: joinedOpponentObj,
-                        teamB: updatedTeamB,
-                        sourceClientId: CLIENT_SESSION_ID,
-                        seq: Date.now(),
-                        updatedAt: firebase.database.ServerValue.TIMESTAMP
-                    });
+                    if (!roomSnap.exists() && guestUid) {
+                        await db.ref(`public/battles/${targetRoom}`).set({
+                            roomCode: targetRoom,
+                            roomName: existingRoomData.roomName || roomName,
+                            hostId: effectiveHostId,
+                            hostName: effectiveHostName,
+                            hostUid: guestUid,
+                            status: "waiting",
+                            createdAt: firebase.database.ServerValue.TIMESTAMP
+                        }).catch(() => {});
+                    }
 
                     syncOpponentIntoBattleTeams(joinedOpponentObj, { id: effectiveHostId, name: effectiveHostName });
 
@@ -3052,6 +3074,7 @@ ${sciCtx}`;
                     if (hostId && hostId !== (actor.uid || actor.id)) {
                         await db.ref(`public/inviteResponses/${hostId}`).push().set({
                             type: "invite_accepted",
+                            senderUid: actor.uid || "",
                             roomCode: targetRoom,
                             roomName: existingRoomData.roomName || roomName,
                             guestId: actor.id,
@@ -3077,30 +3100,47 @@ ${sciCtx}`;
             if (banner) banner.classList.add("hidden");
             const db = getSafeBattleDb();
             const actor = getActor();
-            if (db && inv && inv.inviteId && actor.id) {
+            if (db && inv && inv.inviteId && (actor.uid || actor.id)) {
                 try {
                     await db.ref(`public/invites/${actor.uid || actor.id}/${inv.inviteId}`).update({
                         status: "declined",
                         declinedAt: firebase.database.ServerValue.TIMESTAMP
                     });
+                    if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+                        window.dispatchEvent(new CustomEvent("ssp:notifications-updated"));
+                    }
                 } catch (_) {}
             }
             pendingBattleInviteObj = null;
         };
 
+        function detachInviteListeners() {
+            if (currentInviteListenerRef) {
+                try { currentInviteListenerRef.off(); } catch (_) {}
+                currentInviteListenerRef = null;
+            }
+            if (currentResponseListenerRef) {
+                try { currentResponseListenerRef.off(); } catch (_) {}
+                currentResponseListenerRef = null;
+            }
+            currentInviteListenerId = null;
+            pendingBattleInviteObj = null;
+            const banner = document.getElementById("incomingInviteBanner");
+            if (banner) banner.classList.add("hidden");
+        }
+
         function attachInviteListenersForCurrentUser() {
             const db = getSafeBattleDb();
             if (!db) return;
             const actor = getActor();
-            if (!actor.id || currentInviteListenerId === actor.id) return;
+            const listenerKey = actor.uid || actor.id;
+            if (!listenerKey || currentInviteListenerId === listenerKey) return;
 
-            if (currentInviteListenerRef && currentInviteListenerId) {
-                currentInviteListenerRef.off();
-            }
-            currentInviteListenerId = actor.id;
+            detachInviteListeners();
+            currentInviteListenerId = listenerKey;
             const connectedSince = Date.now();
 
-            const invitesRef = db.ref(`public/invites/${actor.uid || actor.id}`);
+            const invitesRef = db.ref(`public/invites/${listenerKey}`);
             invitesRef.on("child_added", (snap) => {
                 if (!snap || !snap.exists()) return;
                 const val = snap.val() || {};
@@ -3110,16 +3150,19 @@ ${sciCtx}`;
 
                 const invObj = {
                     inviteId: snap.key,
+                    fromUid: String(val.fromUid || val.senderUid || "").trim(),
                     fromId: cleanKey(val.fromId || "", ""),
                     fromName: String(val.fromName || "منافس").slice(0, 40),
                     roomCode: cleanKey(val.roomCode || "ROOM-101", "ROOM-101"),
                     roomName: String(val.roomName || "").slice(0, 60)
                 };
                 renderInviteBannerWithActions(invObj);
-                wbToast(`📩 دعوة معركة من ${invObj.fromName} (#${invObj.fromId})`);
+                wbToast(`📩 دعوة معركة من ${invObj.fromName}${invObj.fromId ? ` (#${invObj.fromId})` : ""}`);
+            }, (err) => {
+                console.warn("[invite-listener] failed:", err && (err.code || err.message || err));
             });
 
-            const responsesRef = db.ref(`public/inviteResponses/${actor.uid || actor.id}`);
+            const responsesRef = db.ref(`public/inviteResponses/${listenerKey}`);
             responsesRef.on("child_added", (snap) => {
                 if (!snap || !snap.exists()) return;
                 const val = snap.val() || {};
@@ -3150,9 +3193,21 @@ ${sciCtx}`;
                     wbToast(`✅ قبل ${guestName} (#${guestId}) الدعوة وانضم إلى المعركة!`);
                     publishBattleStateNow();
                 }
+            }, (err) => {
+                console.warn("[invite-responses] failed:", err && (err.code || err.message || err));
             });
 
             currentInviteListenerRef = invitesRef;
+            currentResponseListenerRef = responsesRef;
+        }
+
+        if (typeof window !== "undefined" && !window.__sspAppInviteAuthBound) {
+            window.__sspAppInviteAuthBound = true;
+            window.addEventListener("ssp:auth-changed", () => {
+                detachInviteListeners();
+                const uid = window.getCurrentUid ? window.getCurrentUid() : "";
+                if (uid) attachInviteListenersForCurrentUser();
+            });
         }
 
         function bindBattlePublicSync() {
@@ -4827,14 +4882,20 @@ ${sciCtx}`;
         async function ensureBattleRoom(code, roomName) {
             if (!rtdb || !code) throw new Error("no-room");
             const me = getMe();
-            await rtdb.ref(`public/battles/${code}`).update({
-                roomCode: code,
-                roomName: roomName || `غرفة #${code}`,
-                hostId: me.id,
-                hostName: me.name,
-                hostUid: me.uid || "",
-                updatedAt: firebase.database.ServerValue.TIMESTAMP
-            });
+            const roomRef = rtdb.ref(`public/battles/${code}`);
+            const snap = await roomRef.get();
+            if (!snap.exists()) {
+                await roomRef.set({
+                    roomCode: code,
+                    roomName: roomName || `غرفة #${code}`,
+                    hostId: me.id,
+                    hostName: me.name,
+                    hostUid: me.uid || "",
+                    status: "waiting",
+                    round: 0,
+                    createdAt: firebase.database.ServerValue.TIMESTAMP
+                });
+            }
         }
 
         async function sendCloudInviteToId(rawTargetId, roomCodeOverride, roomNameOverride) {
@@ -4861,6 +4922,7 @@ ${sciCtx}`;
                 await ensureBattleRoom(code, roomName);
                 await rtdb.ref(`public/invites/${tUid}`).push().set({
                     fromId: me.id,
+                    senderUid: me.uid || "",
                     fromUid: me.uid || "",
                     fromName: me.name,
                     roomCode: code,

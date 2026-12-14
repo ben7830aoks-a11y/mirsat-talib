@@ -5,11 +5,78 @@
    2. Active Battle Arena (HUD, Speed Bonus, Streak Multipliers, 50/50, +5s, AI Hint, AI Explanation)
    3. Post-Match Summary & Mistake Review (Accuracy, Max Streak, Save to Smart Notebook, Play Again)
    ========================================================================== */
-(function () {
+(function (window) {
     const BASE_POINTS = 10;
     const MAX_SPEED_BONUS = 6;
-    const BATTLE_API_BASE = 'https://amine-student-platform.onrender.com';
+    const RENDER_BACKEND_URL = 'https://amine-student-platform.onrender.com';
     const MISTAKES_STORAGE_KEY = 'ssp_arena_mistakes_v1';
+
+    function getBattleApiBase(opts) {
+        const cfg = opts || {};
+        const imgServer = cfg.imageServer || (typeof window !== 'undefined' ? window.ImageServer : null);
+        if (imgServer && typeof imgServer.getBackendUrl === 'function') {
+            const url = String(imgServer.getBackendUrl() || '').trim().replace(/\/+$/, '');
+            if (url) return url;
+        }
+        const winObj = cfg.windowObj || (typeof window !== 'undefined' ? window : null);
+        const explicit = winObj && String(winObj.APP_IMAGE_SERVER_URL || winObj.APP_BACKEND_URL || '').trim();
+        if (explicit) return explicit.replace(/\/+$/, '');
+        try {
+            const storage = cfg.storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+            const stored = storage ? String(storage.getItem('ssp_backend_url') || '').trim() : '';
+            if (stored) return stored.replace(/\/+$/, '');
+        } catch (_) {}
+        const loc = cfg.locationObj || (typeof location !== 'undefined' ? location : null);
+        const host = loc && String(loc.hostname || '').toLowerCase();
+        if (host && (host === 'github.io' || host.endsWith('.github.io'))) {
+            return RENDER_BACKEND_URL;
+        }
+        return '';
+    }
+
+    function doesRoomNeedServerReset(room) {
+        if (!room) return false;
+        if (room.status === 'finished') return true;
+        if (Number(room.round || 0) > 0) return true;
+        if (room.roundResults && Object.keys(room.roundResults).length > 0) return true;
+        if (room.question) return true;
+        const players = room.players || {};
+        return Object.values(players).some((p) => {
+            if (!p) return false;
+            return Number(p.score || 0) > 0
+                || Number(p.processedRound || 0) > 0
+                || Number(p.streak || 0) > 0
+                || !!p.eliminated;
+        });
+    }
+
+    function mapBattleApiError(code, fallbackMsg) {
+        switch (String(code || '')) {
+            case 'BATTLE_SCORING_UNAVAILABLE':
+                return 'خدمة اعتماد نقاط المعارك غير مهيأة على الخادم حالياً.';
+            case 'HOST_ONLY':
+                return 'هذه العملية متاحة لمضيف الغرفة فقط.';
+            case 'MATCH_STILL_ACTIVE':
+                return 'لا يمكن إعادة ضبط مباراة ما زالت نشطة.';
+            case 'BATTLE_NOT_FOUND':
+                return 'الغرفة غير موجودة أو انتهت.';
+            case 'AUTH_REQUIRED':
+                return 'انتهت جلسة تسجيل الدخول، أعد تسجيل الدخول للمتابعة.';
+            case 'ANSWER_KEY_UNAVAILABLE':
+                return 'تعذر التحقق من مفتاح إجابة الجولة على الخادم.';
+            default:
+                return fallbackMsg || 'تعذر تنفيذ العملية على الخادم.';
+        }
+    }
+
+    function generateBattleRoomCode() {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let suffix = '';
+        for (let i = 0; i < 6; i++) {
+            suffix += chars[Math.floor(Math.random() * chars.length)];
+        }
+        return 'R' + suffix;
+    }
 
     let roomCode = null;
     let roomRef = null;
@@ -17,6 +84,9 @@
     let friendsRef = null;
     let friendsList = [];
     let invitedInRoom = new Set();
+    let sentInviteRefs = [];
+    const acceptingInvites = new Set();
+    let startingMatchLock = false;
     let lastRoom = null;
     let localMode = false;
     let hostTimer = null;
@@ -52,16 +122,69 @@
     let soundEnabled = true;
     let lobbyTab = 'create';
 
-    const $ = (id) => document.getElementById(id);
-    const me = () => (window.getCurrentUid ? window.getCurrentUid() : '') || 'local_player';
-    const realUid = () => (window.getCurrentUid ? window.getCurrentUid() : '');
-    const meName = () => (window.currentUser && window.currentUser.username) || 'طالب';
-    const meId = () => (window.currentUser && window.currentUser.id) || '';
-    const db = () => (typeof firebase !== 'undefined' && firebase.apps.length ? firebase.database() : null);
+    const $ = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
+    const me = () => (typeof window !== 'undefined' && window.getCurrentUid ? window.getCurrentUid() : '') || 'local_player';
+    const realUid = () => (typeof window !== 'undefined' && window.getCurrentUid ? window.getCurrentUid() : '');
+    const meName = () => (typeof window !== 'undefined' && window.currentUser && window.currentUser.username) || 'طالب';
+    const meId = () => (typeof window !== 'undefined' && window.currentUser && window.currentUser.id) || '';
+    const db = () => (typeof firebase !== 'undefined' && firebase.apps && firebase.apps.length ? firebase.database() : null);
     const ts = () => (typeof firebase !== 'undefined' && firebase.database ? firebase.database.ServerValue.TIMESTAMP : Date.now());
-    const errText = (err) => (err && (err.code || err.message)) || 'خطأ غير معروف';
+    const errText = (err) => (err && (err.message || err.code)) || 'خطأ غير معروف';
     const isHost = () => !!lastRoom && lastRoom.hostUid === me();
     const toast = (msg, err) => { if (typeof showToast === 'function') showToast(msg, !!err); };
+
+    function dispatchNotificationsUpdated() {
+        try {
+            if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                window.dispatchEvent(new CustomEvent('ssp:notifications-updated'));
+            }
+        } catch (_) {}
+    }
+
+    async function fetchBattleApi(apiPath, body, opts) {
+        const cfg = opts || {};
+        const fetchFn = cfg.fetchImpl || fetch;
+        const getTokenFn = cfg.getToken || (async (forceRefresh) => {
+            if (typeof window !== 'undefined' && typeof window.getFirebaseIdToken === 'function') {
+                return window.getFirebaseIdToken(!!forceRefresh);
+            }
+            const authUser = (typeof firebase !== 'undefined' && firebase.auth) ? firebase.auth().currentUser : null;
+            if (!authUser || typeof authUser.getIdToken !== 'function') return '';
+            return authUser.getIdToken(!!forceRefresh);
+        });
+
+        let token = await getTokenFn(!!cfg.forceRefresh);
+        if (!token) {
+            const err = new Error(mapBattleApiError('AUTH_REQUIRED'));
+            err.code = 'AUTH_REQUIRED';
+            throw err;
+        }
+
+        const apiBase = cfg.apiBase !== undefined ? cfg.apiBase : getBattleApiBase();
+        const url = apiBase + apiPath;
+
+        const sendOnce = async (bearer) => {
+            const response = await fetchFn(url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer ' + bearer
+                },
+                body: JSON.stringify(body || {})
+            });
+            const payload = await response.json().catch(() => ({}));
+            return { response, payload };
+        };
+
+        let result = await sendOnce(token);
+        if (result.response.status === 401 && !cfg.forceRefresh) {
+            const refreshed = await getTokenFn(true);
+            if (refreshed) {
+                result = await sendOnce(refreshed);
+            }
+        }
+        return result;
+    }
 
     const DOMAIN_LABELS = {
         mixed: 'مختلط',
@@ -532,17 +655,42 @@
 
     async function inviteFriendByUid(targetUid, displayName) {
         const d = db();
-        if (!d || !roomCode || localMode) { status('أنشئ غرفة أونلاين أولاً', true); return; }
+        const uid = realUid();
+        if (!d || !uid || !roomCode || localMode) { status('أنشئ غرفة أونلاين أولاً', true); return; }
+        if (!targetUid || targetUid === uid) { status('لا يمكنك دعوة نفسك', true); return; }
+        if (!lastRoom || lastRoom.status !== 'waiting') {
+            status('يمكن إرسال الدعوات فقط أثناء انتظار اللاعبين قبل بدء المعركة', true);
+            return;
+        }
+        const players = lastRoom.players || {};
+        if (players[targetUid]) {
+            status('هذا الصديق منضم للغرفة بالفعل', false);
+            return;
+        }
+        if (Object.keys(players).length >= (Number(lastRoom.maxPlayers) || 2)) {
+            status('الغرفة ممتلئة بالفعل', true);
+            return;
+        }
+        if (invitedInRoom.has(targetUid)) {
+            status(`تم إرسال دعوة مسبقاً إلى ${displayName || 'صديقك'}`, false);
+            return;
+        }
         try {
-            await d.ref('public/invites/' + targetUid).push().set({
-                fromUid: me(),
+            const inviteRef = d.ref('public/invites/' + targetUid).push();
+            await inviteRef.set({
+                senderUid: uid,
+                fromUid: uid,
+                fromId: meId(),
                 fromName: meName(),
                 roomCode,
-                roomName: 'معركة ' + meName(),
+                roomName: (lastRoom && lastRoom.roomName) || ('معركة ' + meName()),
                 status: 'pending',
                 createdAt: ts()
             });
             invitedInRoom.add(targetUid);
+            if (inviteRef.key) {
+                sentInviteRefs.push({ targetUid, inviteId: inviteRef.key });
+            }
             renderFriendsQuickInvite();
             status(`تم إرسال دعوة إلى ${displayName || 'صديقك'} ✅`);
         } catch (err) {
@@ -564,7 +712,8 @@
 
     window.ar2CreateRoom = async function () {
         const d = db();
-        if (!d || !realUid()) {
+        const uid = realUid();
+        if (!d || !uid) {
             status('سجّل الدخول لإنشاء غرفة جماعية، أو اختر «تحدّي سريع ضد AI» للعب فوراً.', true);
             return;
         }
@@ -574,27 +723,53 @@
             $('ar2CustomTopic')?.focus();
             return;
         }
+        if (roomRef) { roomRef.off(); roomRef = null; }
+        clearAllTimers();
         localMode = false;
         invitedInRoom.clear();
-        roomCode = 'R' + Math.floor(1000 + Math.random() * 9000);
+        sentInviteRefs = [];
         resetMatchClientState();
+
+        let createdCode = null;
+        let lastErr = null;
+        for (let attempt = 0; attempt < 5; attempt++) {
+            const candidate = generateBattleRoomCode();
+            try {
+                const existingSnap = await d.ref('public/battles/' + candidate).get();
+                if (existingSnap.exists()) continue;
+                await d.ref('public/battles/' + candidate).set({
+                    hostUid: uid,
+                    hostName: meName(),
+                    roomName: 'معركة ' + meName(),
+                    status: 'waiting',
+                    maxPlayers: cfg.maxPlayers,
+                    rounds: cfg.rounds,
+                    roundSec: cfg.roundSec,
+                    domain: cfg.domain,
+                    customTopic: cfg.customTopic,
+                    difficulty: cfg.difficulty,
+                    paceMode: cfg.paceMode,
+                    round: 0,
+                    createdAt: ts()
+                });
+                createdCode = candidate;
+                break;
+            } catch (err) {
+                lastErr = err;
+                const codeStr = String((err && (err.code || err.message)) || '').toLowerCase();
+                if (!codeStr.includes('permission')) break;
+            }
+        }
+
+        if (!createdCode) {
+            roomCode = null;
+            status('تعذر إنشاء الغرفة: ' + errText(lastErr || new Error('تعذر حجز كود غرفة متاح')), true);
+            return;
+        }
+
+        roomCode = createdCode;
         try {
-            await d.ref('public/battles/' + roomCode).set({
-                hostUid: me(),
-                hostName: meName(),
-                roomName: 'معركة ' + meName(),
-                status: 'waiting',
-                maxPlayers: cfg.maxPlayers,
-                rounds: cfg.rounds,
-                roundSec: cfg.roundSec,
-                domain: cfg.domain,
-                customTopic: cfg.customTopic,
-                difficulty: cfg.difficulty,
-                paceMode: cfg.paceMode,
-                round: 0,
-                createdAt: ts()
-            });
-            await d.ref('public/battles/' + roomCode + '/players/' + me()).set({
+            await d.ref('public/battles/' + roomCode + '/players/' + uid).set({
                 name: meName(),
                 score: 0,
                 maxStreak: 0,
@@ -602,7 +777,7 @@
                 streak: 0,
                 eliminated: false,
                 joinedAt: ts(),
-                    processedRound: 0
+                processedRound: 0
             });
             if ($('ar2ChatFeed')) $('ar2ChatFeed').innerHTML = '';
             listenRoom();
@@ -657,18 +832,27 @@
         }
         const d = db();
         if (!d || !roomCode) return;
+        const botPayload = {
+            name: 'منافس ذكي AI',
+            score: 0,
+            maxStreak: 0,
+            team: 'B',
+            streak: 0,
+            eliminated: false,
+            isBot: true,
+            joinedAt: ts(),
+            processedRound: 0
+        };
         try {
-            await d.ref('public/battles/' + roomCode + '/players/bot_ai').set({
-                name: 'منافس ذكي AI',
-                score: 0,
-                maxStreak: 0,
-                team: 'B',
-                streak: 0,
-                eliminated: false,
-                isBot: true,
-                joinedAt: ts(),
-                    processedRound: 0
-            });
+            const botRef = d.ref('public/battles/' + roomCode + '/players/bot_ai');
+            const existingBot = await botRef.get();
+            if (!existingBot.exists()) {
+                await botRef.set(botPayload);
+            }
+            lastRoom.players = {
+                ...(lastRoom.players || {}),
+                bot_ai: existingBot.exists() ? (existingBot.val() || botPayload) : botPayload
+            };
             await window.ar2StartGame();
         } catch (err) {
             status('تعذر إضافة المنافس الذكي: ' + errText(err), true);
@@ -686,12 +870,27 @@
     };
 
     window.ar2LeaveRoom = function () {
+        const d = db();
+        const wasHostWaiting = !localMode && !!d && !!lastRoom && isHost() && lastRoom.status === 'waiting';
+        if (wasHostWaiting && sentInviteRefs.length) {
+            const pendingToCancel = sentInviteRefs.slice();
+            pendingToCancel.forEach((item) => {
+                try {
+                    d.ref(`public/invites/${item.targetUid}/${item.inviteId}`).get().then((snap) => {
+                        if (snap.exists() && (snap.val() || {}).status === 'pending') {
+                            return d.ref(`public/invites/${item.targetUid}/${item.inviteId}`).update({ status: 'cancelled' });
+                        }
+                    }).catch(() => {});
+                } catch (_) {}
+            });
+        }
         if (roomRef) { roomRef.off(); roomRef = null; }
         clearAllTimers();
         roomCode = null;
         lastRoom = null;
         localMode = false;
         invitedInRoom.clear();
+        sentInviteRefs = [];
         resetMatchClientState();
         if ($('ar2Players')) $('ar2Players').innerHTML = '';
         syncViewState();
@@ -793,8 +992,9 @@
 
     function listenInvites() {
         const d = db();
-        if (!d || !realUid() || invitesRef) return;
-        invitesRef = d.ref('public/invites/' + me());
+        const uid = realUid();
+        if (!d || !uid || invitesRef) return;
+        invitesRef = d.ref('public/invites/' + uid);
         invitesRef.on('value', (snap) => {
             const box = $('ar2Invites');
             if (!box) return;
@@ -815,13 +1015,32 @@
                 btn.className = 'ar2-btn-primary';
                 btn.style.padding = '6px 12px';
                 btn.textContent = 'قبول';
-                btn.onclick = () => acceptInvite(child.key, inv);
                 const noBtn = document.createElement('button');
                 noBtn.type = 'button';
                 noBtn.className = 'ar2-btn-ghost';
                 noBtn.style.padding = '6px 10px';
                 noBtn.textContent = 'رفض';
-                noBtn.onclick = () => d.ref('public/invites/' + me() + '/' + child.key).update({ status: 'declined' }).catch(() => {});
+                btn.onclick = async () => {
+                    btn.disabled = true;
+                    noBtn.disabled = true;
+                    try {
+                        await acceptInvite(child.key, inv);
+                    } finally {
+                        btn.disabled = false;
+                        noBtn.disabled = false;
+                    }
+                };
+                noBtn.onclick = async () => {
+                    btn.disabled = true;
+                    noBtn.disabled = true;
+                    try {
+                        await d.ref('public/invites/' + uid + '/' + child.key).update({ status: 'declined' });
+                        dispatchNotificationsUpdated();
+                    } catch (_) {
+                        btn.disabled = false;
+                        noBtn.disabled = false;
+                    }
+                };
                 acts.append(btn, noBtn);
                 row.append(label, acts);
                 box.appendChild(row);
@@ -832,22 +1051,64 @@
                 invTabCount.classList.toggle('hidden', pendingCount <= 0);
             }
             if (pendingCount === 0) box.innerHTML = '<span class="ar2-empty">لا توجد دعوات حالياً</span>';
+        }, (err) => {
+            console.warn('[arena-v2] invite listener failed:', err && (err.code || err.message || err));
         });
     }
 
     async function acceptInvite(inviteId, inv) {
         const d = db();
-        const ok = await joinRoomByCodeInternal(inv.roomCode);
-        if (ok) {
-            await d.ref('public/invites/' + me() + '/' + inviteId).update({ status: 'accepted' }).catch(() => {});
-            status('انضممت إلى الغرفة ' + inv.roomCode + ' ✅');
+        const uid = realUid();
+        if (!d || !uid || !inv || !inv.roomCode) {
+            status('هذه الدعوة غير صالحة أو انتهت', true);
+            return false;
+        }
+        if (acceptingInvites.has(inviteId)) return false;
+        acceptingInvites.add(inviteId);
+        const cleanCode = String(inv.roomCode || '').replace(/^#/, '').trim().toUpperCase();
+        try {
+            const roomSnap = await d.ref('public/battles/' + cleanCode).get();
+            if (!roomSnap.exists()) {
+                await d.ref('public/invites/' + uid + '/' + inviteId).update({ status: 'expired' }).catch(() => {});
+                dispatchNotificationsUpdated();
+                status('انتهت هذه الغرفة أو تم إغلاقها', true);
+                return false;
+            }
+            const room = roomSnap.val() || {};
+            const players = room.players || {};
+            if (!players[uid]) {
+                if (room.status !== 'waiting') {
+                    await d.ref('public/invites/' + uid + '/' + inviteId).update({ status: 'expired' }).catch(() => {});
+                    dispatchNotificationsUpdated();
+                    status('بدأت المعركة بالفعل أو انتهت في هذه الغرفة', true);
+                    return false;
+                }
+                if (Object.keys(players).length >= (room.maxPlayers || 2)) {
+                    status('الغرفة ممتلئة حالياً', true);
+                    return false;
+                }
+            }
+
+            const ok = await joinRoomByCodeInternal(cleanCode);
+            if (ok) {
+                await d.ref('public/invites/' + uid + '/' + inviteId).update({ status: 'accepted' }).catch(() => {});
+                dispatchNotificationsUpdated();
+                status('انضممت إلى الغرفة ' + cleanCode + ' ✅');
+            }
+            return ok;
+        } catch (err) {
+            status('تعذر قبول الدعوة: ' + errText(err), true);
+            return false;
+        } finally {
+            acceptingInvites.delete(inviteId);
         }
     }
     window.ar2AcceptInvite = acceptInvite;
 
     /* ---------- Start / Rematch ---------- */
     async function startMatchCommon(cfgOverride) {
-        if (!lastRoom) return;
+        if (!lastRoom || startingMatchLock) return;
+        startingMatchLock = true;
         const cfg = cfgOverride || {
             domain: lastRoom.domain || 'mixed',
             customTopic: lastRoom.customTopic || '',
@@ -889,18 +1150,15 @@
                 await beginRound(1);
             } else {
                 const d = db();
-                const authUser = (typeof firebase !== 'undefined' && firebase.auth) ? firebase.auth().currentUser : null;
-                if (!authUser) throw new Error('انتهت جلسة تسجيل الدخول، أعد تسجيل الدخول لإعادة المباراة.');
-                // Force-refresh the Firebase token before calling the reset API; stale
-                // auth sessions otherwise make the start action fail even when UI is signed in.
-                const idToken = await authUser.getIdToken(true);
-                const resetResponse = await fetch(BATTLE_API_BASE + '/api/battle/reset-match', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + idToken },
-                    body: JSON.stringify({ roomCode })
-                });
-                const resetPayload = await resetResponse.json().catch(() => ({}));
-                if (!resetResponse.ok) throw new Error(resetPayload.error || resetPayload.code || 'تعذر إعادة ضبط نتائج المباراة');
+                if (doesRoomNeedServerReset(lastRoom)) {
+                    const { response: resetResponse, payload: resetPayload } = await fetchBattleApi(
+                        '/api/battle/reset-match',
+                        { roomCode }
+                    );
+                    if (!resetResponse.ok) {
+                        throw new Error(mapBattleApiError(resetPayload.code, resetPayload.error || 'تعذر إعادة ضبط نتائج المباراة'));
+                    }
+                }
                 await d.ref('public/battles/' + roomCode).update({
                     rounds: cfg.rounds,
                     roundSec: cfg.roundSec,
@@ -915,6 +1173,7 @@
         } catch (err) {
             status('تعذر بدء المعركة: ' + errText(err), true);
         } finally {
+            startingMatchLock = false;
             [startBtn, soloBtn, botBtn].forEach((b) => { if (b) b.disabled = false; });
         }
     }
@@ -925,7 +1184,7 @@
         const teamA = players.filter((u) => lastRoom.players[u].team === 'A').length;
         const teamB = players.filter((u) => lastRoom.players[u].team === 'B').length;
         if (teamA < 1 || teamB < 1) {
-            if (players.length === 1) {
+            if (players.length === 1 && !(lastRoom.players && lastRoom.players.bot_ai)) {
                 await window.ar2StartWithAiBot();
                 return;
             }
@@ -967,16 +1226,23 @@
             delete publicQuestion.answer;
             delete publicQuestion.explanation;
             publicQuestion.revealed = false;
-            await d.ref(`battleSecrets/${roomCode}/${n}`).set({
-                answer: q.answer,
-                explanation: q.explanation || '',
-                q: q.q || '',
-                options: q.options || []
-            });
+            const secretRef = d.ref(`battleSecrets/${roomCode}/${n}`);
+            const existingSecret = await secretRef.get();
+            if (!existingSecret.exists()) {
+                await secretRef.set({
+                    answer: q.answer,
+                    explanation: q.explanation || '',
+                    q: q.q || '',
+                    options: q.options || []
+                });
+            }
             const wrongIndices = (q.options || []).map((_, i) => i).filter((i) => i !== q.answer);
-            const lifelineWrites = Object.keys(lastRoom.players || {}).map((uid) => {
+            const lifelineWrites = Object.keys(lastRoom.players || {}).map(async (uid) => {
+                const lifeRef = d.ref(`battleLifelines/${roomCode}/${n}/${uid}`);
+                const existingLife = await lifeRef.get();
+                if (existingLife.exists()) return;
                 const shuffled = wrongIndices.slice().sort(() => Math.random() - 0.5);
-                return d.ref(`battleLifelines/${roomCode}/${n}/${uid}`).set({ hiddenIndices: shuffled.slice(0, 2) });
+                return lifeRef.set({ hiddenIndices: shuffled.slice(0, 2) });
             });
             await Promise.all(lifelineWrites);
             await d.ref('public/battles/' + roomCode).update({
@@ -1099,11 +1365,25 @@
                 const fb = $('ar2RoundFeedback');
                 if (fbWrap && fb) {
                     fbWrap.classList.remove('hidden');
-                    fb.textContent = 'تم تسجيل إجابتك. انتظر بقية اللاعبين لإظهار النتيجة.';
-                    fb.style.color = '#2563eb';
+                    fb.textContent = timedOut
+                        ? '⏱ انتهى وقت الجولة. بانتظار اعتماد النتيجة...'
+                        : 'تم تسجيل إجابتك. انتظر بقية اللاعبين لإظهار النتيجة.';
+                    fb.style.color = timedOut ? '#d97706' : '#2563eb';
                 }
                 drawGame();
             } catch (err) {
+                const errStr = String((err && (err.code || err.message)) || '').toLowerCase();
+                if (timedOut && errStr.includes('permission')) {
+                    const fbWrap = $('ar2RoundFeedbackWrap');
+                    const fb = $('ar2RoundFeedback');
+                    if (fbWrap && fb) {
+                        fbWrap.classList.remove('hidden');
+                        fb.textContent = '⏱ انتهى وقت الجولة. بانتظار اعتماد النتيجة...';
+                        fb.style.color = '#d97706';
+                    }
+                    drawGame();
+                    return;
+                }
                 answeredRound = 0;
                 delete selectedIdxForRound[r];
                 status('تعذر تسجيل الإجابة: ' + errText(err), true);
@@ -1383,25 +1663,14 @@
 
     async function processHostRoundAnswersInternal() {
         if (!lastRoom || !isHost() || localMode || lastRoom.status !== 'playing') return;
-        const authUser = (typeof firebase !== 'undefined' && firebase.auth) ? firebase.auth().currentUser : null;
-        if (!authUser) {
-            status('يلزم تجديد جلسة تسجيل الدخول لاعتماد نتائج المعركة.', true);
-            return;
-        }
         try {
-            const idToken = await authUser.getIdToken();
-            const response = await fetch(BATTLE_API_BASE + '/api/battle/process-round', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': 'Bearer ' + idToken
-                },
-                body: JSON.stringify({ roomCode, round: Number(lastRoom.round) })
-            });
-            const payload = await response.json().catch(() => ({}));
+            const { response, payload } = await fetchBattleApi(
+                '/api/battle/process-round',
+                { roomCode, round: Number(lastRoom.round) }
+            );
             if (!response.ok) {
                 if (payload.code === 'ROUND_NOT_ACTIVE') return;
-                throw new Error(payload.error || payload.code || 'تعذر اعتماد النتائج');
+                throw new Error(mapBattleApiError(payload.code, payload.error || 'تعذر اعتماد النتائج'));
             }
             if (payload.pending > 0 && payload.processed === 0 && Date.now() >= Number(lastRoom.roundEndsAt || 0)) {
                 status('جارٍ التحقق من إجابات الجولة على الخادم...');
@@ -1574,11 +1843,15 @@
 
         syncViewState();
         if (lastRoom.status === 'waiting') {
+            clearInterval(hostTimer); hostTimer = null;
+            clearInterval(tickTimer); tickTimer = null;
             renderWaitingRoom();
         } else if (lastRoom.status === 'playing') {
             drawGame();
             scheduleBotAnswerIfNeeded();
         } else if (lastRoom.status === 'finished') {
+            clearInterval(hostTimer); hostTimer = null;
+            clearInterval(tickTimer); tickTimer = null;
             playTone('win');
             renderEndSummary();
         }
@@ -2022,16 +2295,60 @@
         }
     };
 
-    window.addEventListener('ssp:notifications-updated', syncArenaBellBadge);
-
-    document.addEventListener('DOMContentLoaded', () => {
-        $('ar2ChatInput')?.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') { e.preventDefault(); window.ar2SendChat(); }
-        });
-        $('ar2JoinCode')?.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') { e.preventDefault(); window.ar2JoinByCode(); }
-        });
+    function resetArenaOnAuthChange() {
+        if (invitesRef) { invitesRef.off(); invitesRef = null; }
+        if (friendsRef) { friendsRef.off(); friendsRef = null; }
+        if (roomRef) { roomRef.off(); roomRef = null; }
+        clearAllTimers();
+        roomCode = null;
+        lastRoom = null;
+        localMode = false;
+        friendsList = [];
+        invitedInRoom.clear();
+        sentInviteRefs = [];
+        resetMatchClientState();
+        if ($('ar2Invites')) $('ar2Invites').innerHTML = '<span class="ar2-empty">لا توجد دعوات حالياً</span>';
+        const invTabCount = $('ar2InvitesTabCount');
+        if (invTabCount) { invTabCount.textContent = ''; invTabCount.classList.add('hidden'); }
+        if ($('ar2Players')) $('ar2Players').innerHTML = '';
         syncViewState();
         syncArenaBellBadge();
-    });
-})();
+        if (realUid()) {
+            listenInvites();
+            listenFriendsForInvite();
+        }
+    }
+
+    const ArenaV2Helpers = {
+        getBattleApiBase,
+        doesRoomNeedServerReset,
+        mapBattleApiError,
+        generateBattleRoomCode,
+        fetchBattleApi
+    };
+
+    if (window) {
+        window.ArenaV2Helpers = ArenaV2Helpers;
+        if (typeof window.addEventListener === 'function') {
+            window.addEventListener('ssp:notifications-updated', syncArenaBellBadge);
+            window.addEventListener('ssp:auth-changed', resetArenaOnAuthChange);
+        }
+    }
+
+    if (typeof document !== 'undefined') {
+        document.addEventListener('DOMContentLoaded', () => {
+            $('ar2ChatInput')?.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') { e.preventDefault(); window.ar2SendChat(); }
+            });
+            $('ar2JoinCode')?.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') { e.preventDefault(); window.ar2JoinByCode(); }
+            });
+            syncViewState();
+            syncArenaBellBadge();
+        });
+    }
+
+    if (typeof module !== 'undefined' && module.exports) {
+        module.exports = ArenaV2Helpers;
+    }
+})(typeof window !== 'undefined' ? window : {});

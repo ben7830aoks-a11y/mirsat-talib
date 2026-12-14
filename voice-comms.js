@@ -149,7 +149,14 @@
 
     function getBackendBaseUrl() {
         const raw = window.APP_BACKEND_URL || (() => { try { return localStorage.getItem('ssp_backend_url') || ''; } catch (_) { return ''; } })();
-        return String(raw || '').trim().replace(/\/+$/, '');
+        const clean = String(raw || '').trim().replace(/\/+$/, '');
+        if (clean) return clean;
+        if (window.ImageServer && typeof window.ImageServer.getBackendUrl === 'function') {
+            return String(window.ImageServer.getBackendUrl() || '').trim().replace(/\/+$/, '');
+        }
+        const h = (typeof location !== 'undefined' && location.hostname || '').toLowerCase();
+        if (h.endsWith('.github.io')) return 'https://amine-student-platform.onrender.com';
+        return '';
     }
 
     function apiUrl(path) {
@@ -218,6 +225,7 @@
         ws.onopen = async () => {
             wsConnected = true;
             wsAuthed = false;
+            ws._retriedAuth = false;
             wsEverOpened = true;
             wsFailedAttempts = 0;
             wsDisabledReason = '';
@@ -239,6 +247,7 @@
             }
             if (msg.type === 'ws:authed') {
                 wsAuthed = true;
+                ws._retriedAuth = false;
                 Array.from(authWaiters).forEach((finish) => finish(true));
                 requestCurrentRoomJoin();
                 return;
@@ -248,6 +257,8 @@
                 if (!ws._retriedAuth) {
                     ws._retriedAuth = true;
                     await authenticateWsSocket(true);
+                } else {
+                    Array.from(authWaiters).forEach((finish) => finish(false));
                 }
                 return;
             }

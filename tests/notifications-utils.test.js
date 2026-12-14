@@ -2,8 +2,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
     buildMessagePreview,
+    normalizeTimestamp,
     normalizeNotificationRecord,
     isNotificationUnread,
+    filterExistingNotificationSources,
     dedupeNotifications,
     sortNotifications,
     countUnreadNotifications,
@@ -25,7 +27,15 @@ test('buildMessagePreview formats plain text, reply prefixes, voice, image, and 
     assert.equal(trimmed.endsWith('…'), true);
 });
 
-test('normalizeNotificationRecord handles message, friend_request, battle_invite, and group_invite', () => {
+test('normalizeTimestamp handles numeric, stringified integer, and ISO date strings', () => {
+    assert.equal(normalizeTimestamp(1700000000000), 1700000000000);
+    assert.equal(normalizeTimestamp('1700000005000'), 1700000005000);
+    const isoMs = Date.parse('2026-05-10T14:30:00.000Z');
+    assert.equal(normalizeTimestamp('2026-05-10T14:30:00.000Z'), isoMs);
+    assert.equal(normalizeTimestamp('not-a-date'), 0);
+});
+
+test('normalizeNotificationRecord handles message, friend_request, battle_invite, group_invite, and exam types', () => {
     const msg = normalizeNotificationRecord('m1', {
         type: 'message',
         senderId: 'uidA',
@@ -55,9 +65,13 @@ test('normalizeNotificationRecord handles message, friend_request, battle_invite
 
     const battle = normalizeNotificationRecord('b1', {
         fromName: 'ليلى',
+        roomCode: 'r7742',
+        roomName: 'معركة ليلى',
         status: 'pending'
     }, 'public/invites');
     assert.equal(battle.type, 'battle_invite');
+    assert.equal(battle.roomCode, 'R7742');
+    assert.equal(battle.roomName, 'معركة ليلى');
     assert.equal(isNotificationUnread(battle), true);
 
     const acceptedBattle = normalizeNotificationRecord('b2', {
@@ -65,6 +79,37 @@ test('normalizeNotificationRecord handles message, friend_request, battle_invite
         status: 'accepted'
     }, 'public/invites');
     assert.equal(isNotificationUnread(acceptedBattle), false);
+
+    const examSub = normalizeNotificationRecord('ex1', {
+        type: 'exam_submission',
+        senderId: 'uidStudent',
+        senderName: 'كريم',
+        submissionId: 'sub_123',
+        preview: 'سلّم ورقة اختبار الفيزياء',
+        read: false,
+        timestamp: 1700000009000
+    }, 'public/notifications');
+    assert.equal(examSub.type, 'exam_submission');
+    assert.equal(examSub.submissionId, 'sub_123');
+    assert.equal(isNotificationUnread(examSub), true);
+});
+
+test('filterExistingNotificationSources prevents phantom read-only mirror writes on non-existent paths', () => {
+    const pub = { n1: { type: 'message', read: false }, n2: { type: 'exam_graded', read: false } };
+    const root = { n1: { type: 'message', read: false } };
+
+    assert.deepEqual(
+        filterExistingNotificationSources('n1', ['public/notifications', 'notifications'], pub, root),
+        ['public/notifications', 'notifications']
+    );
+    assert.deepEqual(
+        filterExistingNotificationSources('n2', ['public/notifications', 'notifications'], pub, root),
+        ['public/notifications']
+    );
+    assert.deepEqual(
+        filterExistingNotificationSources('missing', undefined, pub, root),
+        []
+    );
 });
 
 test('dedupeNotifications merges mirrored paths and preserves read state and sources', () => {
@@ -131,7 +176,7 @@ test('countUnreadNotifications and sortNotifications combine message, friend_req
     assert.equal(sorted[3].id, 'oldReadMsg');
 });
 
-test('formatNotificationDisplay and formatRelativeTime produce clean Arabic labels', () => {
+test('formatNotificationDisplay and formatRelativeTime produce clean Arabic labels for all types', () => {
     const msgDisp = formatNotificationDisplay({
         type: 'message',
         senderName: 'يوسف',
@@ -150,6 +195,23 @@ test('formatNotificationDisplay and formatRelativeTime produce clean Arabic labe
     assert.equal(frDisp.icon, '🤝');
     assert.equal(frDisp.titleText, 'هدى أرسل لك طلب صداقة');
     assert.equal(frDisp.snippetText, 'ID: #3312');
+
+    const battleDisp = formatNotificationDisplay({
+        type: 'battle_invite',
+        senderName: 'سامي',
+        roomName: 'تحدي الرياضيات',
+        roomCode: 'R8821'
+    });
+    assert.equal(battleDisp.icon, '⚔️');
+    assert.match(battleDisp.snippetText, /تحدي الرياضيات.*R8821/);
+
+    const gradedDisp = formatNotificationDisplay({
+        type: 'exam_graded',
+        senderName: 'الأستاذ',
+        preview: 'حصلت على 18/20'
+    });
+    assert.equal(gradedDisp.icon, '👑');
+    assert.equal(gradedDisp.snippetText, 'حصلت على 18/20');
 
     assert.equal(formatRelativeTime(100000, 115000), 'الآن');
     assert.equal(formatRelativeTime(100000, 100000 + 5 * 60000), 'منذ 5 د');

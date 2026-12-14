@@ -97,15 +97,21 @@
 
     // Keep the rest of the app working: it reads currentUser.id / .username.
     let registering = false;
+    let lastAppliedUid = '';
 
     async function applySignedInUser(user) {
         if (registering) return; // profile is still being written
         if (!user) {
+            lastAppliedUid = '';
             window.currentUser = null;
             try { currentUser = null; } catch (_) {}
+            try {
+                window.dispatchEvent(new CustomEvent('ssp:auth-changed', { detail: { uid: '' } }));
+            } catch (_) {}
             showApp(false);
             return;
         }
+        const prevUid = lastAppliedUid;
         let studentId = '';
         let username = user.displayName || user.email || 'طالب';
         let gender = 'male';
@@ -152,6 +158,7 @@
             try { localStorage.removeItem('ssp_ff_player_id'); } catch (_) {}
             toast('تعذّر قراءة رقمك الدراسي، أعد تحميل الصفحة');
         }
+        lastAppliedUid = user.uid;
         window.currentUser = { uid: user.uid, id: studentId, username, gender, email: user.email || '' };
         // The app reads the bare `currentUser` declared in state-i18n.js (a global let),
         // which is a different binding from window.currentUser. Set both.
@@ -165,8 +172,18 @@
         const staleUidBox = document.getElementById('uidBox');
         if (staleUidBox) staleUidBox.remove();
         showApp(true);
+        if (window.BellNotifications && typeof window.BellNotifications.start === 'function') {
+            try { window.BellNotifications.start(user.uid); } catch (_) {}
+        }
         if (window.VoiceComms && typeof window.VoiceComms.refreshAuth === 'function') {
             try { window.VoiceComms.refreshAuth(); } catch (_) {}
+        }
+        if (prevUid !== user.uid) {
+            try {
+                window.dispatchEvent(new CustomEvent('ssp:auth-changed', {
+                    detail: { uid: user.uid, prevUid, studentId, username }
+                }));
+            } catch (_) {}
         }
         loadMainApp();
     }
@@ -233,9 +250,12 @@
         if (appLoaded) return;
         appLoaded = true;
         // app.js registers its startup code on DOMContentLoaded / load. Those events
-        // have already fired by the time we load it, so run such callbacks right away.
+        // have already fired by the time we load it, so run such callbacks right away,
+        // and restore original addEventListener methods right after app.js executes.
+        const origDocAdd = document.addEventListener;
+        const origWinAdd = window.addEventListener;
         if (document.readyState !== 'loading') {
-            const docAdd = document.addEventListener.bind(document);
+            const docAdd = origDocAdd.bind(document);
             document.addEventListener = function (type, fn, opts) {
                 if (type === 'DOMContentLoaded') {
                     setTimeout(() => { try { fn.call(document, new Event(type)); } catch (e) { console.error(e); } }, 0);
@@ -245,7 +265,7 @@
             };
         }
         if (document.readyState === 'complete') {
-            const winAdd = window.addEventListener.bind(window);
+            const winAdd = origWinAdd.bind(window);
             window.addEventListener = function (type, fn, opts) {
                 if (type === 'load') {
                     setTimeout(() => { try { fn.call(window, new Event(type)); } catch (e) { console.error(e); } }, 0);
@@ -254,10 +274,15 @@
                 return winAdd(type, fn, opts);
             };
         }
+        const restoreEventListeners = () => {
+            if (document.addEventListener !== origDocAdd) document.addEventListener = origDocAdd;
+            if (window.addEventListener !== origWinAdd) window.addEventListener = origWinAdd;
+        };
         const s = document.createElement('script');
         s.src = 'app.js';
         // The notes upgrade must load after app.js so it can replace the older handlers.
         s.onload = () => {
+            restoreEventListeners();
             const v2 = document.createElement('script');
             v2.src = 'note-editor-v2.js';
             document.body.appendChild(v2);
@@ -269,6 +294,7 @@
 
             };
         };
+        s.onerror = restoreEventListeners;
         document.body.appendChild(s);
     }
 

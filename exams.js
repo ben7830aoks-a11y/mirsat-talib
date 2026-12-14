@@ -2393,11 +2393,12 @@
                 if (targetUid && window.BellNotifications && typeof window.BellNotifications.pushNotification === 'function') {
                     const notifyPreview = `👑 صحّح الأستاذ ورقة إجابتك في «${sub.exerciseTitle}» بمعرّف (${targetStudentId}) وحصلت على ${scoreVal}/20. ${feedbackVal ? 'ملاحظة: ' + feedbackVal : ''}`;
                     await window.BellNotifications.pushNotification(targetUid, {
-                        type: 'message',
+                        type: 'exam_graded',
+                        submissionId: subId,
                         preview: notifyPreview.slice(0, 110),
                         chatId: '',
                         status: ''
-                    }).catch(() => {});
+                    }).catch((e) => console.warn('[exams] grading notification failed:', e && (e.code || e.message)));
                 }
             }
 
@@ -3284,11 +3285,12 @@ ${scratch ? scratch : '(اكتفى الطالب برفع صور ورقة الح�
             if (targetUid && window.BellNotifications && typeof window.BellNotifications.pushNotification === 'function') {
                 const notifyPreview = `📝 سلّم الطالب ${studentName} حلاً لتمرين «${ex.title}» للمراجعة والتقييم (#${studentId})`;
                 await window.BellNotifications.pushNotification(targetUid, {
-                    type: 'message',
+                    type: 'exam_submission',
+                    submissionId: subKey,
                     preview: notifyPreview.slice(0, 110),
                     chatId: '',
                     status: ''
-                }).catch(() => {});
+                }).catch((e) => console.warn('[exams] submission notification failed:', e && (e.code || e.message)));
             }
 
             const successAr = `تم إرسال ورقة الحل بنجاح إلى ${targetName}${targetAcctId ? ` (#${targetAcctId})` : ''} ✅ سيصله إشعار فوري لمراجعة حلك.`;
