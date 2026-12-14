@@ -36,10 +36,14 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     // and sender-owned updates while retaining recipient inbox control.
     for (const path of ['invites', 'groupInvites']) {
         assert.equal(rules.public[path]['$uid']['.write'], undefined, `${path}: no broad inbox-level write permission`);
-        const writeRule = rules.public[path]['$uid']['$inviteId']['.write'];
-        assert.match(writeRule, /newData\.child\('fromUid'\)\.val\(\) == auth\.uid/, `${path}: sender must be able to create invite records`);
-        assert.match(writeRule, /data\.child\('fromUid'\)\.val\(\) == auth\.uid/, `${path}: sender ownership must persist on updates`);
-        assert.match(writeRule, /auth\.uid == \$uid/, `${path}: recipient must manage their inbox`);
+        const inviteRule = rules.public[path]['$uid']['$inviteId'];
+        const writeRule = inviteRule['.write'];
+        assert.match(writeRule, /!data\.exists\(\)/, `${path}: sender creation only`);
+        assert.match(writeRule, /newData\.child\('fromUid'\)\.val\(\) == auth\.uid/, `${path}: sender must match authenticated UID on create`);
+        assert.match(writeRule, /data\.child\('fromUid'\)\.val\(\) == auth\.uid/, `${path}: existing sender owns updates`);
+        assert.match(writeRule, /auth\.uid == \$uid/, `${path}: recipient manages own inbox`);
+        assert.match(inviteRule['.validate'], /newData\.child\('fromUid'\)\.val\(\) == data\.child\('fromUid'\)\.val\(\)/, `${path}: fromUid cannot be changed after creation`);
+        assert.match(inviteRule['.validate'], /newData\.child\('senderUid'\)\.val\(\) == data\.child\('senderUid'\)\.val\(\)/, `${path}: senderUid cannot be changed after creation`);
     }
 
     // Private per-user paths
