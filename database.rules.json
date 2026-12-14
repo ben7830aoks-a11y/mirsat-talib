@@ -116,7 +116,20 @@
       "studyRoom": {
         "$channelId": {
           ".read": "auth != null",
-          ".write": "auth != null"
+          "members": {
+            "$uid": {
+              ".write": "auth != null && auth.uid == $uid"
+            }
+          },
+          "messages": {
+            "$msgId": {
+              ".write": "auth != null && newData.child('senderUid').val() == auth.uid",
+              ".validate": "!newData.exists() || (newData.hasChildren(['senderUid', 'senderId', 'senderName', 'text', 'createdAt']) && newData.child('senderUid').isString() && newData.child('senderUid').val() == auth.uid && newData.child('senderId').isString() && newData.child('senderName').isString() && newData.child('text').isString() && newData.child('text').val().length <= 500 && newData.child('createdAt').isNumber())"
+            }
+          },
+          "pomodoro": {
+            ".write": "auth != null"
+          }
         }
       },
       "battles": {
