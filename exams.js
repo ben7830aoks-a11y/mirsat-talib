@@ -2961,12 +2961,6 @@ ${scratch ? scratch : '(اكتفى الطالب برفع صور ورقة الح�
                 const pubSnap = await d.ref('publicProfiles/' + resolvedUid).get();
                 if (pubSnap.exists()) pubProf = pubSnap.val();
             } catch (_) {}
-            if ((!pubProf || (!pubProf.username && !pubProf.name)) && hasFirebaseAuthSession()) {
-                try {
-                    const usrSnap = await d.ref('users/' + resolvedUid).get();
-                    if (usrSnap.exists()) usrProf = usrSnap.val();
-                } catch (_) {}
-            }
             const prof = buildProfile(resolvedUid, pubProf, usrProf, raw);
             if (prof.found) return prof;
         }
@@ -2979,12 +2973,6 @@ ${scratch ? scratch : '(اكتفى الطالب برفع صور ورقة الح�
                 const pubSnap = await d.ref('publicProfiles/' + raw).get();
                 if (pubSnap.exists()) pubProf = pubSnap.val();
             } catch (_) {}
-            if ((!pubProf || (!pubProf.username && !pubProf.name)) && hasFirebaseAuthSession()) {
-                try {
-                    const usrSnap = await d.ref('users/' + raw).get();
-                    if (usrSnap.exists()) usrProf = usrSnap.val();
-                } catch (_) {}
-            }
             if (pubProf || usrProf) {
                 const prof = buildProfile(raw, pubProf, usrProf, '');
                 if (prof.found) return prof;
