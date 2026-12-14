@@ -55,6 +55,13 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     assert.match(messageRule['.validate'], /newData\.child\('text'\)\.val\(\)\.length <= 500/);
     assert.match(messageRule['.validate'], /newData\.child\('createdAt'\)\.isNumber\(\)/);
 
+    // Students may create/update their own practice history but cannot overwrite teacher-graded results.
+    assert.equal(rules.userExamResults['$studentUid']['.write'], undefined);
+    const examResultWrite = rules.userExamResults['$studentUid']['$exerciseId']['.write'];
+    assert.match(examResultWrite, /auth\.uid == \$studentUid/);
+    assert.match(examResultWrite, /data\.child\('gradedByTeacher'\)\.val\(\) != true/);
+    assert.match(examResultWrite, /root\.child\('teachers'\)\.child\(auth\.uid\)\.exists\(\)/);
+
     // Private per-user paths
     assert.equal(rules.userNotes['$uid']['.read'], 'auth != null && auth.uid == $uid');
     assert.equal(rules.userNotes['$uid']['.write'], 'auth != null && auth.uid == $uid');
