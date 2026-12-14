@@ -383,3 +383,10 @@ test('Security Audit: Cloudflare Worker ai-proxy.js rejects missing/invalid Fire
     }), env);
     assert.equal(badJwtRes.status, 401);
 });
+
+
+test('Security Audit: whiteboard stroke IDs cannot overwrite another peer\'s stroke', () => {
+    const server = fs.readFileSync(path.resolve(__dirname, '../server.js'), 'utf8');
+    assert.match(server, /if \(list\[existingIdx\]\.ownerPeerId !== peerId\) return;/);
+    assert.match(server, /Never let a participant undo another user's stroke/);
+});
