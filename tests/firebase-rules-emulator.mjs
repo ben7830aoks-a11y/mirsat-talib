@@ -116,9 +116,9 @@ try {
   await assertFails(update(ref(host, 'public/battles/ROOM01/players/player-1'), {
     score: 0, streak: 0, maxStreak: 0, processedRound: 0, eliminated: false
   }), 'the host cannot reset scores during an active match');
-  await assertSucceeds(update(ref(host, 'public/battles/ROOMFINISHED/players/player-1'), {
+  await assertFails(update(ref(host, 'public/battles/ROOMFINISHED/players/player-1'), {
     score: 0, streak: 0, maxStreak: 0, processedRound: 0, eliminated: false
-  }), 'the host may reset match statistics after the match has finished');
+  }), 'even after a match, the host must use the trusted reset endpoint');
   await assertFails(update(ref(host, 'public/battles/ROOM01'), { players: { 'player-1': { name: 'Player', score: 999, team: 'B', processedRound: 99 } } }), 'host cannot bypass score protection through a parent room update');
 
   await assertSucceeds(get(ref(host, 'battleAnswers/ROOM01/1')), 'the host may read all private answers for the active round');
