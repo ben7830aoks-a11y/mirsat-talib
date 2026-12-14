@@ -46,6 +46,15 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
         assert.match(inviteRule['.validate'], /newData\.child\('senderUid'\)\.val\(\) == data\.child\('senderUid'\)\.val\(\)/, `${path}: senderUid cannot be changed after creation`);
     }
 
+    // Group messages must bind the sender to auth.uid, keep sender identity immutable,
+    // and validate bounded text plus a numeric timestamp.
+    const messageRule = rules.messages['$gid']['$msgId'];
+    assert.match(messageRule['.validate'], /newData\.child\('senderId'\)\.val\(\) == auth\.uid/);
+    assert.match(messageRule['.validate'], /!data\.exists\(\) \|\| newData\.child\('senderId'\)\.val\(\) == data\.child\('senderId'\)\.val\(\)/);
+    assert.match(messageRule['.validate'], /newData\.child\('text'\)\.isString\(\)/);
+    assert.match(messageRule['.validate'], /newData\.child\('text'\)\.val\(\)\.length <= 500/);
+    assert.match(messageRule['.validate'], /newData\.child\('createdAt'\)\.isNumber\(\)/);
+
     // Private per-user paths
     assert.equal(rules.userNotes['$uid']['.read'], 'auth != null && auth.uid == $uid');
     assert.equal(rules.userNotes['$uid']['.write'], 'auth != null && auth.uid == $uid');
