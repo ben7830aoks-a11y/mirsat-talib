@@ -891,7 +891,9 @@
                 const d = db();
                 const authUser = (typeof firebase !== 'undefined' && firebase.auth) ? firebase.auth().currentUser : null;
                 if (!authUser) throw new Error('انتهت جلسة تسجيل الدخول، أعد تسجيل الدخول لإعادة المباراة.');
-                const idToken = await authUser.getIdToken();
+                // Force-refresh the Firebase token before calling the reset API; stale
+                // auth sessions otherwise make the start action fail even when UI is signed in.
+                const idToken = await authUser.getIdToken(true);
                 const resetResponse = await fetch(BATTLE_API_BASE + '/api/battle/reset-match', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + idToken },
