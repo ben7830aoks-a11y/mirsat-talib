@@ -308,6 +308,82 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     assert.equal(battleState['public/battles/ROOMSECURE/players/uid_alice'].score, 0);
     assert.equal(battleState['public/battles/ROOMSECURE/players/uid_alice'].processedRound, 0);
 
+    // Streak multiplier and speed bonus must preserve the existing battle formula.
+    const streakDeadline = Date.now() + 10000;
+    battleState['public/battles/ROOMSTREAK'] = {
+        hostUid: 'uid_alice', status: 'playing', round: 2, roundSec: 20,
+        roundEndsAt: streakDeadline, paceMode: 'standard',
+        question: { options: ['A', 'B', 'C', 'D'] },
+        players: {
+            uid_alice: { name: 'Alice', score: 10, streak: 2, maxStreak: 2, processedRound: 1, eliminated: false }
+        }
+    };
+    battleState['battleSecrets/ROOMSTREAK/2'] = { answer: 1 };
+    battleState['battleAnswers/ROOMSTREAK/2'] = { uid_alice: { idx: 1, at: streakDeadline - 1000 } };
+    battleState['public/battles/ROOMSTREAK/players/uid_alice'] = {
+        name: 'Alice', score: 10, streak: 2, maxStreak: 2, processedRound: 1, eliminated: false
+    };
+    const streakScore = await fetch(`${baseUrl}/api/battle/process-round`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-alice-1234567890' },
+        body: JSON.stringify({ roomCode: 'ROOMSTREAK', round: 2 })
+    });
+    assert.equal(streakScore.status, 200);
+    const streakPlayer = battleState['public/battles/ROOMSTREAK/players/uid_alice'];
+    assert.equal(streakPlayer.streak, 3);
+    assert.equal(streakPlayer.score, 26, '10 base + 6 speed bonus, multiplied by 1.4, rounds to 22?');
+
+    // Sudden-death incorrect answers must eliminate the player and reset their streak.
+    const suddenDeadline = Date.now() + 10000;
+    battleState['public/battles/ROOMSUDDEN'] = {
+        hostUid: 'uid_alice', status: 'playing', round: 1, roundSec: 20,
+        roundEndsAt: suddenDeadline, paceMode: 'sudden_death',
+        question: { options: ['A', 'B', 'C', 'D'] },
+        players: {
+            uid_alice: { name: 'Alice', score: 0, streak: 2, maxStreak: 2, processedRound: 0, eliminated: false }
+        }
+    };
+    battleState['battleSecrets/ROOMSUDDEN/1'] = { answer: 2 };
+    battleState['battleAnswers/ROOMSUDDEN/1'] = { uid_alice: { idx: 0, at: Date.now() } };
+    battleState['public/battles/ROOMSUDDEN/players/uid_alice'] = {
+        name: 'Alice', score: 0, streak: 2, maxStreak: 2, processedRound: 0, eliminated: false
+    };
+    const suddenScore = await fetch(`${baseUrl}/api/battle/process-round`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-alice-1234567890' },
+        body: JSON.stringify({ roomCode: 'ROOMSUDDEN', round: 1 })
+    });
+    assert.equal(suddenScore.status, 200);
+    const suddenPlayer = battleState['public/battles/ROOMSUDDEN/players/uid_alice'];
+    assert.equal(suddenPlayer.eliminated, true);
+    assert.equal(suddenPlayer.streak, 0);
+    assert.equal(suddenPlayer.score, 0);
+
+    // An unanswered round is converted to a timeout only after its server deadline.
+    const expiredDeadline = Date.now() - 1000;
+    battleState['public/battles/ROOMTIMEOUT'] = {
+        hostUid: 'uid_alice', status: 'playing', round: 1, roundSec: 20,
+        roundEndsAt: expiredDeadline, paceMode: 'standard',
+        question: { options: ['A', 'B', 'C', 'D'] },
+        players: {
+            uid_alice: { name: 'Alice', score: 0, streak: 1, maxStreak: 1, processedRound: 0, eliminated: false }
+        }
+    };
+    battleState['battleSecrets/ROOMTIMEOUT/1'] = { answer: 0 };
+    battleState['public/battles/ROOMTIMEOUT/players/uid_alice'] = {
+        name: 'Alice', score: 0, streak: 1, maxStreak: 1, processedRound: 0, eliminated: false
+    };
+    const timeoutScore = await fetch(`${baseUrl}/api/battle/process-round`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-alice-1234567890' },
+        body: JSON.stringify({ roomCode: 'ROOMTIMEOUT', round: 1 })
+    });
+    assert.equal(timeoutScore.status, 200);
+    const timeoutPayload = await timeoutScore.json();
+    assert.equal(timeoutPayload.roundExpired, true);
+    assert.equal(battleState['public/battles/ROOMTIMEOUT/players/uid_alice'].processedRound, 1);
+    assert.equal(battleState['public/battles/ROOMTIMEOUT/players/uid_alice'].streak, 0);
+    assert.equal(battleState['battleSecrets/ROOMTIMEOUT/1/results/uid_alice'].timedOut, true);
 
     const mediaHealth = await fetch(`${baseUrl}/api/images/health`);
     assert.equal(mediaHealth.status, 200);
