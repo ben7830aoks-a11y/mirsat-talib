@@ -390,3 +390,17 @@ test('Security Audit: whiteboard stroke IDs cannot overwrite another peer\'s str
     assert.match(server, /if \(list\[existingIdx\]\.ownerPeerId !== peerId\) return;/);
     assert.match(server, /Never let a participant undo another user's stroke/);
 });
+
+
+test('Security Audit: study room writes are scoped to own member record and authenticated chat sender', () => {
+    const rules = loadRules();
+    const channel = rules.public.studyRoom['$channelId'];
+    assert.equal(channel['.write'], undefined, 'no broad write at channel root');
+    assert.equal(channel.members['$uid']['.write'], 'auth != null && auth.uid == $uid');
+    assert.match(channel.messages['$msgId']['.write'], /newData.child\('senderUid'\).val\(\) == auth.uid/);
+    assert.match(channel.messages['$msgId']['.validate'], /newData.child\('senderUid'\).val\(\) == auth.uid/);
+    assert.match(channel.messages['$msgId']['.validate'], /newData.child\('text'\).val\(\).length <= 500/);
+    assert.equal(channel.pomodoro['.write'], 'auth != null');
+    const app = fs.readFileSync(path.resolve(__dirname, '../app.js'), 'utf8');
+    assert.match(app, /senderUid: \(window.getCurrentUid \? window.getCurrentUid\(\) : ''\)/);
+});
