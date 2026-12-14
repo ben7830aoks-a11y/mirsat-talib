@@ -80,6 +80,8 @@
 
     let roomCode = null;
     let roomRef = null;
+    let serverTimeOffsetRef = null;
+    let firebaseServerTimeOffset = 0;
     let invitesRef = null;
     let friendsRef = null;
     let friendsList = [];
@@ -129,6 +131,9 @@
     const meId = () => (typeof window !== 'undefined' && window.currentUser && window.currentUser.id) || '';
     const db = () => (typeof firebase !== 'undefined' && firebase.apps && firebase.apps.length ? firebase.database() : null);
     const ts = () => (typeof firebase !== 'undefined' && firebase.database ? firebase.database.ServerValue.TIMESTAMP : Date.now());
+    // Firebase's shared server clock prevents a guest's inaccurate device clock
+    // from making a freshly started multiplayer round appear already expired.
+    const battleNow = () => Date.now() + firebaseServerTimeOffset;
     const errText = (err) => (err && (err.message || err.code)) || 'خطأ غير معروف';
     const isHost = () => !!lastRoom && lastRoom.hostUid === me();
     const toast = (msg, err) => { if (typeof showToast === 'function') showToast(msg, !!err); };
@@ -801,6 +806,8 @@
             return;
         }
         if (roomRef) { roomRef.off(); roomRef = null; }
+        if (serverTimeOffsetRef) { serverTimeOffsetRef.off(); serverTimeOffsetRef = null; }
+        firebaseServerTimeOffset = 0;
         clearAllTimers();
         localMode = false;
         invitedInRoom.clear();
@@ -1393,7 +1400,7 @@
                 for (let i = 0; i < optsLen; i++) if (i !== correctIdx) wrong.push(i);
                 chosen = wrong.length ? wrong[Math.floor(Math.random() * wrong.length)] : 0;
             }
-            const leftMs = Math.max(0, (lastRoom.roundEndsAt || 0) - Date.now());
+            const leftMs = Math.max(0, (lastRoom.roundEndsAt || 0) - battleNow());
             const totalMs = Math.max(1000, (lastRoom.roundSec || 20) * 1000);
             const speedBonus = botCorrect ? Math.round((leftMs / totalMs) * MAX_SPEED_BONUS) : 0;
             const prevStreak = Number(bot.streak) || 0;
@@ -1434,7 +1441,7 @@
         if (!lastRoom || lastRoom.status !== 'playing' || lastRoom.answersClosed || (lastRoom.question && lastRoom.question.revealed)) return;
         // Reject a late manual tap locally; the server scores submitted answers using its
         // own receipt timestamp to avoid host-device clock drift causing false zeroes.
-        if (!timedOut && Date.now() > getEffectiveRoundEndsAt()) {
+        if (!timedOut && battleNow() > getEffectiveRoundEndsAt()) {
             status('انتهى وقت الإجابة لهذه الجولة.', true);
             return;
         }
@@ -1481,7 +1488,7 @@
         const correct = !timedOut && idx === correctIdx;
 
         const totalMs = Math.max(1000, ((lastRoom.roundSec || 20) * 1000) + (extraTimeRoundMs[r] || 0));
-        const leftMs = Math.max(0, getEffectiveRoundEndsAt() - Date.now());
+        const leftMs = Math.max(0, getEffectiveRoundEndsAt() - battleNow());
         const speedBonus = correct ? Math.round((leftMs / totalMs) * MAX_SPEED_BONUS) : 0;
 
         if (correct) {
@@ -1592,7 +1599,7 @@
         if (answeredRound === r) return;
         try {
             if (localMode) {
-                lastRoom.roundEndsAt = (lastRoom.roundEndsAt || Date.now()) + 5000;
+                lastRoom.roundEndsAt = (lastRoom.roundEndsAt || battleNow()) + 5000;
                 usedExtraTime = true;
                 toast('تمت إضافة +5 ثوانٍ للجولة الحالية ⏱️');
             } else if (isHost()) {
@@ -1759,7 +1766,7 @@
                 if (payload.code === 'ROUND_NOT_ACTIVE') return;
                 throw new Error(mapBattleApiError(payload.code, payload.error || 'تعذر اعتماد النتائج'));
             }
-            if (payload.pending > 0 && payload.processed === 0 && Date.now() >= Number(lastRoom.roundEndsAt || 0)) {
+            if (payload.pending > 0 && payload.processed === 0 && battleNow() >= Number(lastRoom.roundEndsAt || 0)) {
                 status('جارٍ التحقق من إجابات الجولة على الخادم...');
             }
         } catch (err) {
@@ -1828,7 +1835,7 @@
             const room = roomSnap.val() || lastRoom;
             if (room.status !== 'playing' || room.answersClosed) return;
             const updates = {};
-            const newEnd = (Number(room.roundEndsAt) || Date.now()) + 5000;
+            const newEnd = (Number(room.roundEndsAt) || battleNow()) + 5000;
             updates[`public/battles/${roomCode}/roundEndsAt`] = newEnd;
             updates[`battleSecrets/${roomCode}/${round}/extraTimeApplied/${uid}`] = true;
             await d.ref().update(updates);
@@ -1851,7 +1858,7 @@
         const d = db();
         await applyHostExtraTimeRequests();
         await processHostRoundAnswers();
-        const now = Date.now();
+        const now = battleNow();
         const r = lastRoom.round;
         const activePlayers = Object.keys(lastRoom.players || {}).filter((uid) => !lastRoom.players[uid].eliminated);
         let answered = 0;
@@ -1964,6 +1971,12 @@
         if (!d || !roomCode || localMode) return;
         if (roomRef) roomRef.off();
         roomRef = d.ref('public/battles/' + roomCode);
+        if (serverTimeOffsetRef) serverTimeOffsetRef.off();
+        serverTimeOffsetRef = d.ref('.info/serverTimeOffset');
+        serverTimeOffsetRef.on('value', (offsetSnap) => {
+            const offset = Number(offsetSnap.val());
+            if (Number.isFinite(offset)) firebaseServerTimeOffset = offset;
+        });
         roomRef.on('value', (snap) => {
             if (!snap.exists()) {
                 status('انتهت الغرفة أو لم تعد متاحة', true);
