@@ -96,6 +96,8 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     assert.match(battleAnswerRule['.validate'], /newData\.child\('at'\)\.val\(\) >= now - 5000/, 'answer timestamps must be server-time bounded');
     assert.match(battleAnswerRule['.validate'], /% 1 == 0/, 'answer index must be an integer');
     assert.ok(rules.battleSecrets && rules.battleLifelines, 'private battle answer and lifeline paths must be protected');
+    assert.match(rules.battleSecrets['$roomCode']['$round']['.write'], /!data\.exists\(\)/, 'answer keys may be created once but not replaced by the host');
+    assert.equal(rules.battleSecrets['$roomCode']['$round'].results['.write'], 'false', 'round results are server-owned and cannot be forged by host clients');
     assert.ok(rules.battleAnswers, 'battle answers must be stored outside the publicly readable room');
     assert.equal(battleRule.answers, undefined, 'public room rules must not expose the answer collection');
     const battleClient = fs.readFileSync(path.resolve(__dirname, '../battle-v2.js'), 'utf8');
