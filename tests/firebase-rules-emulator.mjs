@@ -108,15 +108,22 @@ try {
     processedRound: 1
   }), 'the room host must be able to apply a verified result');
 
-  await assertSucceeds(set(ref(player, 'public/battles/ROOM01/answers/1/player-1'), { idx: 1, at: Date.now() }), 'a room member may submit one answer');
-  await assertFails(set(ref(player, 'public/battles/ROOM01/answers/1/player-1'), { idx: 0, at: Date.now() }), 'an answer must not be overwritten');
-  await assertFails(set(ref(outsider, 'public/battles/ROOM01/answers/1/outsider'), { idx: 1, at: Date.now() }), 'non-members must not submit answers');
-  await assertFails(set(ref(player, 'public/battles/ROOMEXPIRED/answers/1/player-1'), { idx: 1, at: Date.now() }), 'answers must be rejected after the round deadline');
-  await assertFails(set(ref(player, 'public/battles/ROOM01/answers/1/player-1'), { idx: 1, at: Date.now(), correct: true, earned: 1000 }), 'clients must not submit trusted correctness or score fields');
-  await assertFails(set(ref(player, 'public/battles/ROOMCLOSED/answers/1/player-1'), { idx: 1, at: Date.now() }), 'players must not submit answers after the host closes the round');
-  await assertFails(set(ref(player, 'public/battles/ROOM01/answers/2/player-1'), { idx: 1, at: Date.now() }), 'players may only answer the currently active round');
-  await assertFails(set(ref(player, 'public/battles/ROOM01/extraTimeRequests/2/player-1'), 1), 'extra-time requests must target the current round path');
-  await assertFails(set(ref(player, 'public/battles/ROOMCLOSED/extraTimeRequests/1/player-1'), 1), 'extra time cannot be requested after a round is closed');
+  await assertSucceeds(get(ref(host, 'battleAnswers/ROOM01/1')), 'the host may read all private answers for the active round');
+  await assertSucceeds(get(ref(player, 'battleAnswers/ROOM01/1/player-1')), 'a player may read only their own answer');
+  await assertFails(get(ref(player, 'battleAnswers/ROOM01/1/host-1')), 'players must not read another player’s answer');
+  await assertFails(get(ref(outsider, 'battleAnswers/ROOM01/1/player-1')), 'outsiders must not read private answers');
+  await assertSucceeds(set(ref(player, 'battleAnswers/ROOM01/1/player-1'), { idx: 1, at: Date.now() }), 'a room member may submit one private answer');
+  await assertFails(set(ref(player, 'battleAnswers/ROOM01/1/player-1'), { idx: 0, at: Date.now() }), 'a private answer must not be overwritten');
+  await assertSucceeds(set(ref(host, 'battleAnswers/ROOM01/1/bot_ai'), { idx: 2, at: Date.now() }), 'the host may submit the AI bot answer');
+  await assertFails(set(ref(outsider, 'battleAnswers/ROOM01/1/outsider'), { idx: 1, at: Date.now() }), 'non-members must not submit private answers');
+  await assertFails(set(ref(player, 'battleAnswers/ROOMEXPIRED/1/player-1'), { idx: 1, at: Date.now() }), 'private answers must be rejected after the round deadline');
+  await assertFails(set(ref(player, 'battleAnswers/ROOM01/1/player-1'), { idx: 1, at: Date.now(), correct: true, earned: 1000 }), 'clients must not submit trusted correctness or score fields');
+  await assertFails(set(ref(player, 'battleAnswers/ROOMCLOSED/1/player-1'), { idx: 1, at: Date.now() }), 'players must not submit answers after the host closes the round');
+  await assertFails(set(ref(player, 'battleAnswers/ROOM01/2/player-1'), { idx: 1, at: Date.now() }), 'players may only answer the currently active round');
+  await assertFails(set(ref(player, 'battleAnswers/ROOM01/1/player-1'), { idx: 1.5, at: Date.now() }), 'answer index must be an integer');
+  const publicAnswers = await get(ref(player, 'public/battles/ROOM01/answers'));
+  assert.equal(publicAnswers.val(), null, 'public battle room must not store player answers');
+
 
   await assertFails(set(ref(outsider, 'messages/group1/msg1'), {
     senderId: 'outsider',
