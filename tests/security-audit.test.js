@@ -87,6 +87,7 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     assert.match(battleRule.answers['$round']['$playerUid']['.validate'], /!newData\.hasChild\('correct'\)/, 'players cannot submit their own correctness result');
     assert.match(battleRule.answers['$round']['$playerUid']['.validate'], /!newData\.hasChild\('earned'\)/, 'players cannot submit their own score');
     assert.match(battleRule.answers['$round']['$playerUid']['.validate'], /newData\.child\('at'\)\.val\(\) >= now - 5000/, 'answer timestamps must be server-time bounded');
+    assert.ok(rules.battleSecrets && rules.battleLifelines, 'private battle answer and lifeline paths must be protected');
     const battleClient = fs.readFileSync(path.resolve(__dirname, '../battle-v2.js'), 'utf8');
     assert.match(battleClient, /hostProcessedAnswers\.clear\(\)/, 'rematches must reset the host answer-processing guard');
     assert.equal(rules.studentSubmissions['$studentUid']['.write'], undefined, 'studentSubmissions must not have broad parent writes');
