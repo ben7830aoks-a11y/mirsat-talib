@@ -18,9 +18,24 @@
 
     const NVIDIA_NIM_ENDPOINT = 'https://integrate.api.nvidia.com/v1/chat/completions';
     const NVIDIA_MODEL_ID = 'nvidia/nemotron-3-ultra-550b-a55b';
-    const PROXY_URL = (typeof location !== 'undefined' && location.hostname && location.hostname.endsWith('github.io'))
-        ? 'https://ai-proxy.amine-student.workers.dev'
-        : '/api/ai-proxy';
+    function getBackendBaseUrl() {
+        const w = typeof window !== 'undefined' ? window : {};
+        const raw = w.APP_BACKEND_URL || (() => { try { return typeof localStorage !== 'undefined' ? localStorage.getItem('ssp_backend_url') || '' : ''; } catch (_) { return ''; } })();
+        const clean = String(raw || '').trim().replace(/\/+$/, '');
+        if (clean) return clean;
+        const h = (typeof location !== 'undefined' && location.hostname || '').toLowerCase();
+        if (h.endsWith('.github.io')) return 'https://amine-student-platform.onrender.com';
+        return '';
+    }
+
+    function apiUrl(path) {
+        const p = String(path || '');
+        const base = getBackendBaseUrl();
+        if (base) return base + p;
+        return p;
+    }
+
+    const PROXY_URL = apiUrl('/api/ai-proxy');
 
     /**
      * Task Profiles as required by NVIDIA Nemotron 3 Ultra specifications:
@@ -166,6 +181,11 @@
             : msg;
     }
 
+    function hasAuthProvider() {
+        return typeof firebase !== 'undefined'
+            || (typeof window !== 'undefined' && (typeof window.getAuthHeaders === 'function' || typeof window.getFirebaseIdToken === 'function'));
+    }
+
     async function buildAiAuthHeaders(forceRefresh = false) {
         let headers = { 'Content-Type': 'application/json' };
         if (typeof window !== 'undefined' && typeof window.getAuthHeaders === 'function') {
@@ -181,12 +201,16 @@
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
         try {
-            return await fetch(PROXY_URL, {
+            const init = {
                 method: 'POST',
                 headers,
                 body: JSON.stringify(payload),
                 signal: signal || controller.signal
-            });
+            };
+            if (!/^https?:\/\//i.test(PROXY_URL)) {
+                init.credentials = 'same-origin';
+            }
+            return await fetch(PROXY_URL, init);
         } finally {
             clearTimeout(timeoutId);
         }
@@ -218,10 +242,20 @@
             payload.images = options.images.slice(0, 4);
         }
 
-        const headers = await buildAiAuthHeaders(false);
+        let headers = await buildAiAuthHeaders(false);
         const timeoutMs = Number(options.timeoutMs) || 35000;
 
         try {
+            if (hasAuthProvider() && !headers['Authorization']) {
+                headers = await buildAiAuthHeaders(true);
+                if (!headers['Authorization']) {
+                    const unauthErr = new Error('UNAUTHENTICATED');
+                    unauthErr.status = 401;
+                    unauthErr.code = 'UNAUTHENTICATED';
+                    throw unauthErr;
+                }
+            }
+
             let res = await postToAiProxy(payload, headers, options.signal, timeoutMs);
 
             const contentType = () => (res.headers && typeof res.headers.get === 'function'
@@ -263,8 +297,14 @@
                 throw errObj;
             }
 
-            if (!data || typeof data !== 'object' || (!contentType().includes('application/json') && !data.text)) {
-                throw new Error('تعذر الاتصال بخدمة الذكاء الاصطناعي (استجابة غير صالحة من الخادم).');
+            const ct = contentType();
+            if (!data || typeof data !== 'object' || (!ct.includes('application/json') && !data.text)) {
+                const badRespErr = new Error('تعذر الاتصال بخدمة الذكاء الاصطناعي (استجابة غير صالحة من الخادم).');
+                badRespErr.status = res.status || 200;
+                badRespErr.code = 'INVALID_SERVER_RESPONSE';
+                badRespErr.contentType = ct;
+                badRespErr.snippet = rawText.slice(0, 120);
+                throw badRespErr;
             }
 
             const outputText = String(data.text || '').trim();
@@ -287,6 +327,7 @@
                 message: err && err.message ? err.message : String(err || ''),
                 status: errStatus,
                 code: errCode,
+                contentType: (err && err.contentType) || '',
                 proxyUrl: PROXY_URL
             });
             const enrichedErr = new Error(userFriendly);

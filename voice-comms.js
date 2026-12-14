@@ -195,10 +195,13 @@
         return false;
     }
 
+    let lastSentWsToken = '';
+
     async function authenticateWsSocket(forceRefresh = false) {
         const token = await getAuthToken(forceRefresh);
         if (!token) return false;
         wsUid = me().uid || '';
+        lastSentWsToken = token;
         return sendWs({ type: 'ws:auth', token });
     }
 
@@ -208,12 +211,25 @@
         wsAuthed = false;
         joinedRoomId = '';
         joinRequestedRoomId = '';
+        lastSentWsToken = '';
         wsForceReconnect = Boolean(shouldReconnect);
         if (ws) {
             const oldWs = ws;
             ws = null;
+            try { oldWs.onmessage = null; } catch (_) {}
+            try { oldWs.onerror = null; } catch (_) {}
             try { oldWs.onclose = null; } catch (_) {}
-            try { oldWs.close(); } catch (_) {}
+            if (oldWs.readyState === WebSocket.OPEN) {
+                try { oldWs.close(1000, 'reauth'); } catch (_) {}
+            } else if (oldWs.readyState === WebSocket.CONNECTING) {
+                // Defer closing until handshake completes so Chrome does not emit
+                // "WebSocket is closed before the connection is established".
+                try {
+                    oldWs.onopen = () => {
+                        try { oldWs.close(1000, 'reauth'); } catch (_) {}
+                    };
+                } catch (_) {}
+            }
         }
         if (shouldReconnect && me().uid) {
             wsDisabledReason = '';
@@ -221,16 +237,24 @@
         }
     }
 
-    async function refreshAuth() {
+    async function refreshAuth(forceRefreshToken = true) {
         const nextUid = me().uid || '';
         if (!nextUid) {
             wsUid = '';
             forceCloseWsForReauth(false);
             return;
         }
+        if (ws && ws.readyState === WebSocket.CONNECTING && wsUid && wsUid === nextUid) {
+            // Connection handshake is already underway for this UID; onopen will authenticate it.
+            return;
+        }
         if (ws && ws.readyState === WebSocket.OPEN && wsAuthed && wsUid && wsUid === nextUid) {
-            const token = await getAuthToken(true);
+            const token = await getAuthToken(Boolean(forceRefreshToken));
+            if (token && token === lastSentWsToken) {
+                return;
+            }
             if (token && sendWs({ type: 'ws:refresh-token', token })) {
+                lastSentWsToken = token;
                 return;
             }
         }
@@ -245,8 +269,10 @@
             renderStudyVoiceUi();
             return;
         }
-        if (!me().uid) return;
+        const currentUid = me().uid || '';
+        if (!currentUid) return;
         if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+        wsUid = currentUid;
         try {
             ws = new WebSocket(wsUrl());
         } catch (_) {
@@ -891,12 +917,29 @@
                         const roomId = typeof options.getRoomId === 'function' ? String(options.getRoomId() || '').trim() : '';
                         if (!roomId) throw new Error('اختر المحادثة أو الغرفة قبل تسجيل الرسالة الصوتية.');
                         const dataBase64 = await blobToBase64(blob);
-                        const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
-                        const res = await fetch(apiUrl('/api/voice-notes'), {
+                        const payload = JSON.stringify({ mime: blobMime, dataBase64, durationSec: dur, roomId });
+                        let headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
+                        if (!headers['Authorization']) {
+                            headers = await getAuthHeaders({ 'Content-Type': 'application/json' }, true);
+                        }
+                        if (!headers['Authorization']) {
+                            throw new Error('يرجى تسجيل الدخول لإرسال الرسائل الصوتية');
+                        }
+                        let res = await fetch(apiUrl('/api/voice-notes'), {
                             method: 'POST',
                             headers,
-                            body: JSON.stringify({ mime: blobMime, dataBase64, durationSec: dur, roomId })
+                            body: payload
                         });
+                        if (res.status === 401) {
+                            const refreshedHeaders = await getAuthHeaders({ 'Content-Type': 'application/json' }, true);
+                            if (refreshedHeaders['Authorization']) {
+                                res = await fetch(apiUrl('/api/voice-notes'), {
+                                    method: 'POST',
+                                    headers: refreshedHeaders,
+                                    body: payload
+                                });
+                            }
+                        }
                         const data = await res.json().catch(() => ({}));
                         if (!res.ok || !data.id) throw new Error(data.error || 'Upload failed');
                         const marker = `[voice:${data.id}|${dur}s]`;
@@ -1058,12 +1101,29 @@
                     uploaded = await window.ImageServer.uploadFile(file, { scope: 'chat', maxDim: 1280, quality: 0.84 });
                 } else {
                     const payload = await compressImageFile(file);
-                    const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
-                    const res = await fetch(apiUrl('/api/images'), {
+                    const body = JSON.stringify({ mime: payload.mime, dataBase64: payload.dataBase64, scope: 'chat' });
+                    let headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
+                    if (!headers['Authorization']) {
+                        headers = await getAuthHeaders({ 'Content-Type': 'application/json' }, true);
+                    }
+                    if (!headers['Authorization']) {
+                        throw new Error('يرجى تسجيل الدخول لرفع الصورة');
+                    }
+                    let res = await fetch(apiUrl('/api/images'), {
                         method: 'POST',
                         headers,
-                        body: JSON.stringify({ mime: payload.mime, dataBase64: payload.dataBase64, scope: 'chat' })
+                        body
                     });
+                    if (res.status === 401) {
+                        const refreshedHeaders = await getAuthHeaders({ 'Content-Type': 'application/json' }, true);
+                        if (refreshedHeaders['Authorization']) {
+                            res = await fetch(apiUrl('/api/images'), {
+                                method: 'POST',
+                                headers: refreshedHeaders,
+                                body
+                            });
+                        }
+                    }
                     const data = await res.json().catch(() => ({}));
                     if (!res.ok || !data.id) {
                         throw new Error(data.error || 'تعذر رفع الصورة على الخادم');
@@ -1590,7 +1650,7 @@ ${lines.join('\n')}`;
             try {
                 firebase.auth().onIdTokenChanged((user) => {
                     if (user && ws && ws.readyState === WebSocket.OPEN && wsAuthed && wsUid === user.uid) {
-                        refreshAuth();
+                        refreshAuth(false);
                     }
                 });
             } catch (_) {}

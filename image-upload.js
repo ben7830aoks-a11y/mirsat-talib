@@ -28,13 +28,26 @@
     const IMG_ID_RE = /^(im|img)_[a-zA-Z0-9_-]{8,40}$/;
     const VID_ID_RE = /^vid_[a-zA-Z0-9_-]{8,40}$/;
     const mediaAvailabilityCache = new Map();
+    const pendingMediaChecks = new Map(); // id -> Promise<boolean>
+    const queuedMediaBatchResolvers = new Map(); // id -> Array<(ok:boolean)=>void>
+    let mediaBatchScheduled = false;
+    let cacheEpoch = 0;
     const authorizedBlobCache = new Map();
     const MAX_AUTHORIZED_BLOB_CACHE = 120;
     let backendCapsPromise = null;
     let lastMediaAuthWarnAt = 0;
 
     function clearMediaCaches() {
+        cacheEpoch++;
         mediaAvailabilityCache.clear();
+        pendingMediaChecks.clear();
+        for (const resolvers of queuedMediaBatchResolvers.values()) {
+            resolvers.forEach((resolve) => {
+                try { resolve(false); } catch (_) {}
+            });
+        }
+        queuedMediaBatchResolvers.clear();
+        mediaBatchScheduled = false;
         for (const [, blobUrl] of authorizedBlobCache.entries()) {
             if (blobUrl) {
                 try { URL.revokeObjectURL(blobUrl); } catch (_) {}
@@ -448,75 +461,142 @@
         return backendCapsPromise;
     }
 
-    async function checkMediaAvailability(idsInput) {
-        const list = Array.isArray(idsInput) ? idsInput : [idsInput];
-        const result = {};
-        const toQuery = [];
-
-        for (let i = 0; i < list.length; i++) {
-            const id = extractMediaIdFromUrl(list[i]) || String(list[i] || '').trim();
-            if (!id || (!IMG_ID_RE.test(id) && !VID_ID_RE.test(id))) continue;
-            if (mediaAvailabilityCache.has(id)) {
-                result[id] = mediaAvailabilityCache.get(id);
-            } else if (toQuery.indexOf(id) === -1) {
-                toQuery.push(id);
-            }
-        }
-
-        if (!toQuery.length) return result;
+    async function executeMediaAvailabilityBatch(ids, epochSnapshot) {
+        if (!ids.length) return {};
+        const out = {};
 
         if (isStaticHostWithoutBackend()) {
-            toQuery.forEach((id) => {
-                mediaAvailabilityCache.set(id, false);
-                result[id] = false;
+            ids.forEach((id) => {
+                if (epochSnapshot === cacheEpoch) mediaAvailabilityCache.set(id, false);
+                out[id] = false;
             });
-            return result;
+            return out;
         }
 
         const caps = await probeBackendCapabilities();
         if (!caps.ok || caps.unreachable) {
-            toQuery.forEach((id) => {
-                mediaAvailabilityCache.set(id, false);
-                result[id] = false;
+            ids.forEach((id) => {
+                if (epochSnapshot === cacheEpoch) mediaAvailabilityCache.set(id, false);
+                out[id] = false;
             });
-            return result;
+            return out;
         }
 
         if (!caps.mediaCheck) {
             // Older remote server without /api/media/exists: don't pre-block, let <img>/<video> onerror handle it
-            toQuery.forEach((id) => {
-                result[id] = true;
+            ids.forEach((id) => {
+                out[id] = true;
             });
-            return result;
+            return out;
         }
 
-        try {
-            const payload = JSON.stringify({ ids: toQuery.slice(0, 60) });
-            const { unauthenticated, res } = await fetchWithAuthRetry(
-                apiUrl('/api/media/exists'),
-                (headers) => ({ method: 'POST', headers, body: payload }),
-                { 'Content-Type': 'application/json' },
-                { requireAuthToken: true }
-            );
-            if (!unauthenticated && res && res.ok) {
-                const data = await res.json().catch(() => ({}));
-                const avail = (data && data.available) || {};
-                toQuery.forEach((id) => {
-                    const exists = Boolean(avail[id]);
-                    mediaAvailabilityCache.set(id, exists);
-                    result[id] = exists;
+        for (let offset = 0; offset < ids.length; offset += 60) {
+            const chunk = ids.slice(offset, offset + 60);
+            let handled = false;
+            try {
+                const payload = JSON.stringify({ ids: chunk });
+                const { unauthenticated, res } = await fetchWithAuthRetry(
+                    apiUrl('/api/media/exists'),
+                    (headers) => ({ method: 'POST', headers, body: payload }),
+                    { 'Content-Type': 'application/json' },
+                    { requireAuthToken: true }
+                );
+                if (!unauthenticated && res && res.ok) {
+                    const data = await res.json().catch(() => ({}));
+                    const avail = (data && data.available) || {};
+                    chunk.forEach((id) => {
+                        const exists = Boolean(avail[id]);
+                        if (epochSnapshot === cacheEpoch) {
+                            mediaAvailabilityCache.set(id, exists);
+                        }
+                        out[id] = exists;
+                    });
+                    handled = true;
+                } else if ((unauthenticated || (res && res.status === 401)) && Date.now() - lastMediaAuthWarnAt > 15000) {
+                    lastMediaAuthWarnAt = Date.now();
+                    console.warn('[image-upload] Skipping protected media probe without valid Firebase auth token.');
+                }
+            } catch (_) {}
+            if (!handled) {
+                chunk.forEach((id) => {
+                    out[id] = false;
                 });
-                return result;
             }
-            if ((unauthenticated || (res && res.status === 401)) && Date.now() - lastMediaAuthWarnAt > 15000) {
-                lastMediaAuthWarnAt = Date.now();
-                console.warn('[image-upload] Skipping protected media probe without valid Firebase auth token.');
-            }
-        } catch (_) {}
+        }
+        return out;
+    }
 
-        toQuery.forEach((id) => {
+    function flushQueuedMediaChecks() {
+        mediaBatchScheduled = false;
+        const batchIds = Array.from(queuedMediaBatchResolvers.keys());
+        if (!batchIds.length) return;
+        const resolversById = new Map(queuedMediaBatchResolvers);
+        queuedMediaBatchResolvers.clear();
+        const epochSnapshot = cacheEpoch;
+
+        executeMediaAvailabilityBatch(batchIds, epochSnapshot)
+            .then((map) => {
+                batchIds.forEach((id) => {
+                    if (epochSnapshot === cacheEpoch && pendingMediaChecks.get(id)) {
+                        pendingMediaChecks.delete(id);
+                    }
+                    const exists = Boolean(map && map[id]);
+                    const list = resolversById.get(id) || [];
+                    list.forEach((resolve) => resolve(exists));
+                });
+            })
+            .catch(() => {
+                batchIds.forEach((id) => {
+                    if (epochSnapshot === cacheEpoch && pendingMediaChecks.get(id)) {
+                        pendingMediaChecks.delete(id);
+                    }
+                    const list = resolversById.get(id) || [];
+                    list.forEach((resolve) => resolve(false));
+                });
+            });
+    }
+
+    async function checkMediaAvailability(idsInput) {
+        const list = Array.isArray(idsInput) ? idsInput : [idsInput];
+        const result = {};
+        const waitPromises = [];
+
+        for (let i = 0; i < list.length; i++) {
+            const id = extractMediaIdFromUrl(list[i]) || String(list[i] || '').trim();
+            if (!id || (!IMG_ID_RE.test(id) && !VID_ID_RE.test(id))) continue;
+            if (Object.prototype.hasOwnProperty.call(result, id)) continue;
+
+            if (mediaAvailabilityCache.has(id)) {
+                result[id] = mediaAvailabilityCache.get(id);
+                continue;
+            }
+
             result[id] = false;
-        });
+            let p = pendingMediaChecks.get(id);
+            if (!p) {
+                p = new Promise((resolve) => {
+                    let arr = queuedMediaBatchResolvers.get(id);
+                    if (!arr) {
+                        arr = [];
+                        queuedMediaBatchResolvers.set(id, arr);
+                    }
+                    arr.push(resolve);
+                });
+                pendingMediaChecks.set(id, p);
+            }
+            waitPromises.push(p.then((exists) => {
+                result[id] = Boolean(exists);
+            }));
+        }
+
+        if (!waitPromises.length) return result;
+
+        if (queuedMediaBatchResolvers.size > 0 && !mediaBatchScheduled) {
+            mediaBatchScheduled = true;
+            Promise.resolve().then(flushQueuedMediaChecks);
+        }
+
+        await Promise.all(waitPromises);
         return result;
     }
 

@@ -503,3 +503,100 @@ test('server.js uses modular firebase-admin/auth getAuth().verifyIdToken instead
         process.env.NODE_ENV = prevEnv;
     }
 });
+
+test('voice-comms defers closing CONNECTING WebSocket until open and coalesces same-UID handshake', () => {
+    const voiceComms = fs.readFileSync(path.resolve(__dirname, '../voice-comms.js'), 'utf8');
+    assert.match(voiceComms, /ws\.readyState === WebSocket\.CONNECTING && wsUid && wsUid === nextUid/);
+    assert.match(voiceComms, /oldWs\.readyState === WebSocket\.OPEN[\s\S]*?oldWs\.readyState === WebSocket\.CONNECTING[\s\S]*?oldWs\.onopen\s*=/);
+    assert.match(voiceComms, /refreshAuth\(false\)/, 'onIdTokenChanged must not trigger recursive forced token refresh');
+});
+
+test('ImageServer.checkMediaAvailability batches concurrent calls into a single /api/media/exists request', async () => {
+    const origWindow = global.window;
+    const origFetch = global.fetch;
+    const origLocation = global.location;
+    try {
+        global.location = { hostname: 'ben7830aoks-a11y.github.io', protocol: 'https:' };
+        global.window = {
+            getAuthHeaders: async (extra = {}) => Object.assign({}, extra, { Authorization: 'Bearer valid-batch-token' }),
+            addEventListener: () => {}
+        };
+        const ImageServer = require('../image-upload.js');
+        ImageServer.clearMediaCaches();
+
+        let existsPostCount = 0;
+        let requestedIds = [];
+        global.fetch = async (url, init = {}) => {
+            if (url.endsWith('/api/images/health')) {
+                return { ok: true, status: 200, json: async () => ({ ok: true, capabilities: { mediaCheck: true } }) };
+            }
+            if (url.endsWith('/api/media/exists')) {
+                existsPostCount++;
+                const parsed = JSON.parse(init.body || '{}');
+                requestedIds = parsed.ids || [];
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({ ok: true, available: { img_aaaa1111: true, img_bbbb2222: false, img_cccc3333: true } })
+                };
+            }
+            throw new Error('Unexpected URL: ' + url);
+        };
+
+        const [m1, m2, m3] = await Promise.all([
+            ImageServer.checkMediaAvailability(['img_aaaa1111']),
+            ImageServer.checkMediaAvailability(['img_bbbb2222']),
+            ImageServer.checkMediaAvailability(['img_aaaa1111', 'img_cccc3333'])
+        ]);
+        assert.equal(existsPostCount, 1);
+        assert.deepEqual(requestedIds.sort(), ['img_aaaa1111', 'img_bbbb2222', 'img_cccc3333']);
+        assert.equal(m1.img_aaaa1111, true);
+        assert.equal(m2.img_bbbb2222, false);
+        assert.equal(m3.img_aaaa1111, true);
+        assert.equal(m3.img_cccc3333, true);
+    } finally {
+        global.window = origWindow;
+        global.fetch = origFetch;
+        global.location = origLocation;
+    }
+});
+
+test('AiService.ask skips fetch when auth provider yields no token and surfaces non-JSON 200 diagnostics', async () => {
+    const origWindow = global.window;
+    const origFetch = global.fetch;
+    try {
+        const AiService = require('../ai-service.js');
+
+        let fetchCalled = 0;
+        global.window = {
+            getAuthHeaders: async (extra = {}) => Object.assign({}, extra)
+        };
+        global.fetch = async () => {
+            fetchCalled++;
+            throw new Error('should not fetch');
+        };
+        await assert.rejects(
+            () => AiService.ask('اختبار بدون جلسة'),
+            (err) => err.status === 401 && err.code === 'UNAUTHENTICATED'
+        );
+        assert.equal(fetchCalled, 0);
+
+        global.window = {
+            getAuthHeaders: async (extra = {}) => Object.assign({}, extra, { Authorization: 'Bearer valid-tok' })
+        };
+        global.fetch = async () => ({
+            ok: true,
+            status: 200,
+            headers: { get: () => 'text/html' },
+            text: async () => '<html><body>Login</body></html>'
+        });
+        await assert.rejects(
+            () => AiService.ask('اختبار استجابة غير صالحة'),
+            (err) => err.code === 'INVALID_SERVER_RESPONSE' && /استجابة غير صالحة من الخادم/.test(err.message)
+        );
+    } finally {
+        global.window = origWindow;
+        global.fetch = origFetch;
+    }
+});
+

@@ -227,9 +227,7 @@
     }
     const API_BASE = resolveConfiguredApiBase();
     Platform.API_BASE = API_BASE;
-    Platform.AI_PROXY_URL = (typeof location !== 'undefined' && location.hostname && location.hostname.endsWith('github.io'))
-        ? 'https://ai-proxy.amine-student.workers.dev'
-        : '/api/ai-proxy';
+    Platform.AI_PROXY_URL = API_BASE ? (API_BASE + '/api/ai-proxy') : '/api/ai-proxy';
 
     async function getAuthHeaders(extra = {}, forceRefresh = false) {
         if (typeof window !== 'undefined' && typeof window.getAuthHeaders === 'function') {

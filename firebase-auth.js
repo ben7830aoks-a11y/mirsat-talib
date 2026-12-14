@@ -171,12 +171,15 @@
         if (idEl) idEl.textContent = 'ID: #' + (studentId || '—');
         const staleUidBox = document.getElementById('uidBox');
         if (staleUidBox) staleUidBox.remove();
+        // Warm the ID token before subsystems (VoiceComms, media probes, AI requests) start fetching.
+        try {
+            if (typeof user.getIdToken === 'function') {
+                await user.getIdToken(false);
+            }
+        } catch (_) {}
         showApp(true);
         if (window.BellNotifications && typeof window.BellNotifications.start === 'function') {
             try { window.BellNotifications.start(user.uid); } catch (_) {}
-        }
-        if (window.VoiceComms && typeof window.VoiceComms.refreshAuth === 'function') {
-            try { window.VoiceComms.refreshAuth(); } catch (_) {}
         }
         if (prevUid !== user.uid) {
             try {
@@ -184,6 +187,8 @@
                     detail: { uid: user.uid, prevUid, studentId, username }
                 }));
             } catch (_) {}
+        } else if (window.VoiceComms && typeof window.VoiceComms.refreshAuth === 'function') {
+            try { window.VoiceComms.refreshAuth(false); } catch (_) {}
         }
         loadMainApp();
     }
