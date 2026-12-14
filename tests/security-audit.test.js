@@ -68,6 +68,12 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     assert.equal(rules.users['$uid']['.read'], 'auth != null && auth.uid == $uid');
     assert.equal(rules.users['$uid']['.write'], 'auth != null && auth.uid == $uid');
     assert.equal(rules.notifications['$uid']['.read'], 'auth != null && auth.uid == $uid');
+
+    const battleRule = rules.public.battles['$roomCode'];
+    assert.match(battleRule['.write'], /data\.child\('hostUid'\)\.val\(\) == auth\.uid/, 'only the host may update the battle room root');
+    assert.doesNotMatch(battleRule['.write'], /^auth != null$/, 'battle room root must not allow any authenticated user to write');
+    assert.match(battleRule.players['$playerUid']['.write'], /auth\.uid == \$playerUid/, 'players may write only their own player node');
+    assert.match(battleRule.answers['$round']['$playerUid']['.write'], /auth\.uid == \$playerUid/, 'players may write only their own answer node');
     assert.equal(rules.studentSubmissions['$studentUid']['.write'], undefined, 'studentSubmissions must not have broad parent writes');
     const studentSubRule = rules.studentSubmissions['$studentUid']['$subId']['.write'];
     assert.match(studentSubRule, /!data\.exists\(\)/, 'student may only create a new submission, not overwrite a graded one');
