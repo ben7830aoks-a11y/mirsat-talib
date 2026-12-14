@@ -2522,6 +2522,10 @@ app.use(express.static(__dirname, {
 }));
 
 // Keep answer keys and lifelines server-side: Firebase client rules intentionally deny these paths.
+app.post('/api/battle/server-time', requireFirebaseAuth, battleProcessLimiter, (req, res) => {
+  return res.json({ ok: true, serverNow: Date.now() });
+});
+
 app.post('/api/battle/prepare-round', requireFirebaseAuth, battleProcessLimiter, async (req, res) => {
   const roomCode = String((req.body && req.body.roomCode) || '').trim().toUpperCase();
   const round = Number(req.body && req.body.round);
