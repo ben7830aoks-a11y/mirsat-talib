@@ -8,6 +8,7 @@
 (function () {
     const BASE_POINTS = 10;
     const MAX_SPEED_BONUS = 6;
+    const BATTLE_API_BASE = 'https://amine-student-platform.onrender.com';
     const MISTAKES_STORAGE_KEY = 'ssp_arena_mistakes_v1';
 
     let roomCode = null;
@@ -1376,75 +1377,31 @@
 
     async function processHostRoundAnswersInternal() {
         if (!lastRoom || !isHost() || localMode || lastRoom.status !== 'playing') return;
-        const d = db();
-        const roomSnap = await d.ref(`public/battles/${roomCode}`).get();
-        const roomData = roomSnap.val() || lastRoom;
-        if (roomData.status !== 'playing') return;
-        const round = Number(roomData.round) || 0;
-        const secretSnap = await d.ref(`battleSecrets/${roomCode}/${round}`).get();
-        const secret = secretSnap.val() || {};
-        if (!Number.isInteger(secret.answer)) return;
-        const correctIdx = secret.answer;
-        const answersSnap = await d.ref(`battleAnswers/${roomCode}/${round}`).get();
-        const answers = answersSnap.val() || {};
-        const players = roomData.players || {};
-        const totalMs = Math.max(1000, (Number(roomData.roundSec) || 20) * 1000);
-
-        const deadline = Number(roomData.roundEndsAt) || Date.now();
-        const roundExpired = Date.now() >= deadline;
-        for (const uid of Object.keys(players)) {
-            const player = players[uid];
-            if (!player || (player.eliminated && !answers[uid])) continue;
-            const answer = answers[uid] || (roundExpired ? { idx: -1, at: deadline } : null);
-            if (!answer || !Number.isInteger(Number(answer.idx))) continue;
-            const lockKey = roomCode + ':' + round + ':' + uid;
-            if (Number(player.processedRound) >= round || hostProcessedAnswers.has(lockKey)) continue;
-            hostProcessedAnswers.add(lockKey);
-            try {
-                const resultRef = d.ref(`battleSecrets/${roomCode}/${round}/results/${uid}`);
-                const savedResult = await resultRef.get();
-                let resultData = savedResult.val();
-                if (!resultData) {
-                    const chosenIndex = Number(answer.idx);
-                    const answeredAt = Number(answer.at);
-                    const deadline = Number(roomData.roundEndsAt) || Date.now();
-                    const validIndex = Number.isInteger(chosenIndex) && chosenIndex >= 0 && chosenIndex < (roomData.question && Array.isArray(roomData.question.options) ? roomData.question.options.length : 0);
-                    const timedOut = chosenIndex < 0 || !Number.isFinite(answeredAt) || answeredAt > deadline;
-                    const correct = !timedOut && validIndex && chosenIndex === correctIdx;
-                    const leftMs = Math.max(0, Math.min(totalMs, deadline - answeredAt));
-                    const speedBonus = correct ? Math.round((leftMs / totalMs) * MAX_SPEED_BONUS) : 0;
-                    const nextStreak = correct ? (Number(player.streak) || 0) + 1 : 0;
-                    const multiplier = getStreakMultiplier(nextStreak);
-                    const earned = correct ? Math.round((BASE_POINTS + speedBonus) * multiplier) : 0;
-                    resultData = {
-                        idx: chosenIndex,
-                        correct,
-                        timedOut,
-                        earned,
-                        speedBonus,
-                        multiplier,
-                        streak: nextStreak,
-                        maxStreak: Math.max(Number(player.maxStreak) || 0, nextStreak),
-                        eliminated: !correct && roomData.paceMode === 'sudden_death'
-                    };
-                    await resultRef.set(resultData);
-                }
-                const result = await d.ref(`public/battles/${roomCode}/players/${uid}`).transaction((current) => {
-                    if (!current || Number(current.processedRound) >= round) return;
-                    current.score = (Number(current.score) || 0) + (Number(resultData.earned) || 0);
-                    current.streak = Number(resultData.streak) || 0;
-                    current.maxStreak = Math.max(Number(current.maxStreak) || 0, Number(resultData.maxStreak) || 0);
-                    current.eliminated = !!resultData.eliminated;
-                    current.processedRound = round;
-                    return current;
-                });
-                if (!result.committed && (!result.snapshot.exists() || Number(result.snapshot.val().processedRound) < round)) {
-                    hostProcessedAnswers.delete(lockKey);
-                }
-            } catch (err) {
-                hostProcessedAnswers.delete(lockKey);
-                status('تعذر اعتماد نتيجة اللاعب: ' + errText(err), true);
+        const authUser = (typeof firebase !== 'undefined' && firebase.auth) ? firebase.auth().currentUser : null;
+        if (!authUser) {
+            status('يلزم تجديد جلسة تسجيل الدخول لاعتماد نتائج المعركة.', true);
+            return;
+        }
+        try {
+            const idToken = await authUser.getIdToken();
+            const response = await fetch(BATTLE_API_BASE + '/api/battle/process-round', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer ' + idToken
+                },
+                body: JSON.stringify({ roomCode, round: Number(lastRoom.round) })
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                if (payload.code === 'ROUND_NOT_ACTIVE') return;
+                throw new Error(payload.error || payload.code || 'تعذر اعتماد النتائج');
             }
+            if (payload.pending > 0 && payload.processed === 0 && Date.now() >= Number(lastRoom.roundEndsAt || 0)) {
+                status('جارٍ التحقق من إجابات الجولة على الخادم...');
+            }
+        } catch (err) {
+            status('تعذر اعتماد النتائج على الخادم: ' + errText(err), true);
         }
     }
 
