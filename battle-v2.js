@@ -404,7 +404,7 @@
     }
 
     function updateLifelineButtons() {
-        const playing = !!lastRoom && lastRoom.status === 'playing';
+        const playing = !!lastRoom && lastRoom.status === 'playing' && !lastRoom.answersClosed;
         const r = lastRoom ? lastRoom.round : 0;
         const answeredThis = playing && answeredRound === r;
         const locked = !playing || answeredThis || myEliminated;
@@ -978,7 +978,7 @@
 
     function scheduleBotAnswerIfNeeded() {
         clearTimeout(botTimer);
-        if (!lastRoom || !isHost() || lastRoom.status !== 'playing') return;
+        if (!lastRoom || !isHost() || lastRoom.status !== 'playing' || lastRoom.answersClosed || (lastRoom.question && lastRoom.question.revealed)) return;
         const players = lastRoom.players || {};
         const bot = players.bot_ai;
         if (!bot || bot.eliminated) return;
@@ -1042,7 +1042,7 @@
     }
 
     async function recordPlayerOutcome(idx, timedOut) {
-        if (!lastRoom || lastRoom.status !== 'playing') return;
+        if (!lastRoom || lastRoom.status !== 'playing' || lastRoom.answersClosed || (lastRoom.question && lastRoom.question.revealed)) return;
         const r = lastRoom.round;
         if (answeredRound === r) return;
         answeredRound = r;
@@ -1148,7 +1148,7 @@
 
     /* ---------- Tactical Power-Ups ---------- */
     window.ar2Use5050 = async function () {
-        if (used5050 || !lastRoom || lastRoom.status !== 'playing' || myEliminated) return;
+        if (used5050 || !lastRoom || lastRoom.status !== 'playing' || lastRoom.answersClosed || myEliminated) return;
         const r = lastRoom.round;
         if (answeredRound === r) return;
         const q = lastRoom.question || {};
@@ -1204,7 +1204,7 @@
     };
 
     window.ar2UseAiHint = async function () {
-        if (usedHint || !lastRoom || lastRoom.status !== 'playing' || myEliminated) return;
+        if (usedHint || !lastRoom || lastRoom.status !== 'playing' || lastRoom.answersClosed || myEliminated) return;
         const q = lastRoom.question || {};
         if (!q.q) return;
         usedHint = true;
@@ -1700,7 +1700,7 @@
                 b.type = 'button';
                 b.className = 'ar2-opt';
                 const isEliminatedOpt = hiddenSet && hiddenSet.has(i);
-                b.disabled = done || myEliminated || lastRoom.status !== 'playing' || isEliminatedOpt;
+                b.disabled = done || myEliminated || lastRoom.status !== 'playing' || lastRoom.answersClosed || isEliminatedOpt;
                 if (isEliminatedOpt) b.style.opacity = '0.25';
 
                 b.innerHTML = `<span class="ar2-opt-key">${letters[i] || (i + 1)}</span><span class="ar2-opt-txt"></span>`;
