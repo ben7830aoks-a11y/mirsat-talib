@@ -80,6 +80,8 @@
 
     let roomCode = null;
     let roomRef = null;
+    let battleRoundAnswersRef = null;
+    let battleRoundAnswersPath = '';
     let serverTimeOffsetRef = null;
     let firebaseServerTimeOffset = 0;
     let invitesRef = null;
@@ -806,6 +808,7 @@
             return;
         }
         if (roomRef) { roomRef.off(); roomRef = null; }
+        if (battleRoundAnswersRef) { battleRoundAnswersRef.off(); battleRoundAnswersRef = null; battleRoundAnswersPath = ''; }
         if (serverTimeOffsetRef) { serverTimeOffsetRef.off(); serverTimeOffsetRef = null; }
         firebaseServerTimeOffset = 0;
         clearAllTimers();
@@ -1990,6 +1993,19 @@
             onRoomStateUpdated(isNewRound);
             if (lastRoom.status === 'playing') syncOwnPrivateBattleAnswer(lastRoom.round);
             if (isHost()) {
+                // Trigger trusted score processing as soon as private answer writes
+                // reach Firebase; do not depend only on the one-second host timer.
+                const answerPath = `battleAnswers/${roomCode}/${Number(lastRoom.round)}`;
+                if (lastRoom.status === 'playing' && answerPath !== battleRoundAnswersPath) {
+                    if (battleRoundAnswersRef) battleRoundAnswersRef.off();
+                    battleRoundAnswersPath = answerPath;
+                    battleRoundAnswersRef = d.ref(answerPath);
+                    battleRoundAnswersRef.on('value', () => processHostRoundAnswers());
+                } else if (lastRoom.status !== 'playing' && battleRoundAnswersRef) {
+                    battleRoundAnswersRef.off();
+                    battleRoundAnswersRef = null;
+                    battleRoundAnswersPath = '';
+                }
                 processHostRoundAnswers();
                 if (!hostTimer) hostTimer = setInterval(hostTick, 1000);
             }
