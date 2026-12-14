@@ -319,7 +319,7 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
         }
     };
     battleState['battleSecrets/ROOMSTREAK/2'] = { answer: 1 };
-    battleState['battleAnswers/ROOMSTREAK/2'] = { uid_alice: { idx: 1, at: streakDeadline - 1000 } };
+    battleState['battleAnswers/ROOMSTREAK/2'] = { uid_alice: { idx: 1, at: streakDeadline - 10000 } };
     battleState['public/battles/ROOMSTREAK/players/uid_alice'] = {
         name: 'Alice', score: 10, streak: 2, maxStreak: 2, processedRound: 1, eliminated: false
     };
@@ -331,7 +331,9 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     assert.equal(streakScore.status, 200);
     const streakPlayer = battleState['public/battles/ROOMSTREAK/players/uid_alice'];
     assert.equal(streakPlayer.streak, 3);
-    assert.equal(streakPlayer.score, 26, '10 base + 6 speed bonus, multiplied by 1.4, rounds to 22?');
+    assert.equal(streakPlayer.score, 28, '10 base + 3 speed bonus, multiplied by 1.4, adds 18 points');
+    assert.equal(battleState['battleSecrets/ROOMSTREAK/2/results/uid_alice'].speedBonus, 3);
+    assert.equal(battleState['battleSecrets/ROOMSTREAK/2/results/uid_alice'].earned, 18);
 
     // Sudden-death incorrect answers must eliminate the player and reset their streak.
     const suddenDeadline = Date.now() + 10000;
