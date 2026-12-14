@@ -1476,7 +1476,7 @@ app.get('/api/images/health', (req, res) => {
       aiGradePaper: true,
       mediaCheck: true,
       authRequired: true,
-      battleScoring: hasAdminDatabase
+      battleScoring: Boolean(getBattleDatabase())
     }
   });
 });
