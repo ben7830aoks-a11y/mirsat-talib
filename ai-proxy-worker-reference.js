@@ -124,7 +124,10 @@ function jsonResponse(data, status, corsHeaders) {
     });
 }
 
-const DEFAULT_ALLOWED_ORIGINS = ['https://ben7830aoks-a11y.github.io'];
+const DEFAULT_ALLOWED_ORIGINS = [
+    'https://ben7830aoks-a11y.github.io',
+    'https://ben7830aoks-a11y.github.io' // GitHub Pages deployment origin (kept explicit for Worker config parity)
+];
 const SAFE_CORS_REQUEST_HEADERS = new Set(['content-type', 'authorization']);
 
 function normalizeOrigin(raw) {
@@ -166,6 +169,7 @@ function buildCorsContext(request, env) {
 
     const corsHeaders = {
         'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        'Access-Control-Allow-Credentials': 'false',
         'Access-Control-Allow-Headers': allowHeaders,
         'Access-Control-Max-Age': '86400',
         'Vary': 'Origin, Access-Control-Request-Headers'
@@ -183,7 +187,7 @@ export default {
 
         if (request.method === 'OPTIONS') {
             if (origin && !isOriginAllowed) {
-                return new Response(null, { status: 204, headers: { 'Vary': 'Origin' } });
+                return new Response(null, { status: 403, headers: { ...corsHeaders, 'Vary': 'Origin, Access-Control-Request-Headers' } });
             }
             return new Response(null, { status: 204, headers: corsHeaders });
         }
