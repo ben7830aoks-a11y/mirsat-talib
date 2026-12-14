@@ -98,6 +98,7 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     assert.ok(battleClient.includes('battleSecrets/${roomCode}'), 'host scoring must read the private answer key');
     assert.match(battleClient, /deadline - answeredAt/, 'speed bonus must use the server timestamp of the submitted answer');
     assert.match(battleClient, /answeredAt > deadline/, 'answers received after the round deadline must not score as correct');
+    assert.match(battleClient, /answers\[uid\] \|\| \(roundExpired \? \{ idx: -1, at: deadline \}/, 'players who miss the deadline must receive a host-processed timeout result');
     assert.match(battleClient, /hostProcessedAnswers\.clear\(\)/, 'rematches must reset the host answer-processing guard');
     assert.equal(rules.studentSubmissions['$studentUid']['.write'], undefined, 'studentSubmissions must not have broad parent writes');
     const studentSubRule = rules.studentSubmissions['$studentUid']['$subId']['.write'];
