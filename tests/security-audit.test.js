@@ -25,7 +25,7 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     assert.equal(rules.studentIndex['.read'], 'auth != null');
     assert.equal(
         rules.studentIndex['$studentId']['.write'],
-        'auth != null && (!data.exists() && newData.val() === auth.uid)'
+        'auth != null && (!data.exists() && newData.val() == auth.uid)'
     );
     assert.equal(
         rules.studentIndex['$studentId']['.validate'],
