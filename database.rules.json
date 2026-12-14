@@ -159,7 +159,7 @@
           ".write": "auth != null && (data.child('hostUid').val() == auth.uid || (!data.exists() && newData.child('hostUid').val() == auth.uid))",
           "players": {
             "$playerUid": {
-              ".write": "auth != null && (auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val() || (auth.uid == $playerUid && root.child('public').child('battles').child($roomCode).child('status').val() == 'waiting' && (data.exists() || root.child('public').child('battles').child($roomCode).child('players').numChildren() < root.child('public').child('battles').child($roomCode).child('maxPlayers').val())))",
+              ".write": "auth != null && (auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val() || (auth.uid == $playerUid && root.child('public').child('battles').child($roomCode).child('status').val() == 'waiting'))",
               ".validate": "!newData.exists() || (newData.hasChildren(['name', 'score', 'team']) && ((auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()) || (!data.exists() && newData.child('score').val() == 0 && newData.child('processedRound').val() == 0) || (newData.child('score').val() == data.child('score').val() && newData.child('processedRound').val() == data.child('processedRound').val() && newData.child('streak').val() == data.child('streak').val() && newData.child('maxStreak').val() == data.child('maxStreak').val() && newData.child('eliminated').val() == data.child('eliminated').val())))",
               "name": {
                 ".validate": "newData.isString() && newData.val().length <= 40"
