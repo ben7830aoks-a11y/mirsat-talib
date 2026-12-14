@@ -275,14 +275,36 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     assert.equal(battleState['public/battles/ROOMSECURE/players/uid_alice'].processedRound, 1);
     assert.ok(battleState['public/battles/ROOMSECURE/players/uid_alice'].score > 0);
     assert.equal(battleState['public/battles/ROOMSECURE/players/uid_bob'].score, 0);
-    const scoreAfterFirstRun = battleState['public/battles/ROOMSECURE'].players.uid_alice.score;
+    const scoreAfterFirstRun = battleState['public/battles/ROOMSECURE/players/uid_alice'].score;
     const repeatBattleScore = await fetch(`${baseUrl}/api/battle/process-round`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-alice-1234567890' },
         body: JSON.stringify({ roomCode: 'ROOMSECURE', round: 1 })
     });
     assert.equal(repeatBattleScore.status, 200);
-    assert.equal(battleState['public/battles/ROOMSECURE'].players.uid_alice.score, scoreAfterFirstRun, 'reprocessing the same round must not award duplicate points');
+    assert.equal(battleState['public/battles/ROOMSECURE/players/uid_alice'].score, scoreAfterFirstRun, 'reprocessing the same round must not award duplicate points');
+    const activeReset = await fetch(`${baseUrl}/api/battle/reset-match`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-alice-1234567890' },
+        body: JSON.stringify({ roomCode: 'ROOMSECURE' })
+    });
+    assert.equal(activeReset.status, 409, 'active matches must not be reset');
+    battleState['public/battles/ROOMSECURE'].status = 'finished';
+    const nonHostReset = await fetch(`${baseUrl}/api/battle/reset-match`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-bob-123456789012' },
+        body: JSON.stringify({ roomCode: 'ROOMSECURE' })
+    });
+    assert.equal(nonHostReset.status, 403);
+    const hostReset = await fetch(`${baseUrl}/api/battle/reset-match`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-alice-1234567890' },
+        body: JSON.stringify({ roomCode: 'ROOMSECURE' })
+    });
+    assert.equal(hostReset.status, 200);
+    assert.equal(battleState['public/battles/ROOMSECURE/players/uid_alice'].score, 0);
+    assert.equal(battleState['public/battles/ROOMSECURE/players/uid_alice'].processedRound, 0);
+
 
     // 2. All media endpoints must reject unauthenticated requests with 401
     const png1x1 = Buffer.from([
