@@ -1096,7 +1096,8 @@
                 }
                 drawGame();
             } catch (err) {
-                if (!timedOut) answeredRound = 0;
+                answeredRound = 0;
+                delete selectedIdxForRound[r];
                 status('تعذر تسجيل الإجابة: ' + errText(err), true);
             }
             return;
@@ -1619,6 +1620,21 @@
         }
     }
 
+    async function syncOwnPrivateBattleAnswer(round) {
+        if (localMode || !roomCode || !realUid()) return;
+        try {
+            const snap = await db().ref(`battleAnswers/${roomCode}/${round}/${me()}`).get();
+            if (!snap.exists() || !lastRoom || localMode || Number(lastRoom.round) !== Number(round) || lastRoom.status !== 'playing') return;
+            const answer = snap.val() || {};
+            answeredRound = Number(round);
+            selectedIdxForRound[round] = Number(answer.idx);
+            drawGame();
+            updateLifelineButtons();
+        } catch (_) {
+            // A transient read failure must not interrupt the room listener.
+        }
+    }
+
     function listenRoom() {
         const d = db();
         if (!d || !roomCode || localMode) return;
@@ -1635,6 +1651,7 @@
             lastRoom = snap.val() || {};
             const isNewRound = (lastRoom.round !== prevRound) || (lastRoom.status === 'playing' && prevStatus !== 'playing');
             onRoomStateUpdated(isNewRound);
+            if (lastRoom.status === 'playing') syncOwnPrivateBattleAnswer(lastRoom.round);
             if (isHost()) {
                 processHostRoundAnswers();
                 if (!hostTimer) hostTimer = setInterval(hostTick, 1000);
