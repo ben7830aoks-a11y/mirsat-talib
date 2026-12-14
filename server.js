@@ -199,6 +199,18 @@ function createRateLimiter({ windowMs = 60000, max = 30, code = 'RATE_LIMITED', 
   return function rateLimitMiddleware(req, res, next) {
     const identity = (req.authUser && req.authUser.uid) || req.ip || 'anon';
     const now = Date.now();
+    // Bound memory usage if many distinct IPs/identities hit this process.
+    if (buckets.size > 10000) {
+      for (const [key, entry] of buckets.entries()) {
+        if (now >= entry.resetAt) buckets.delete(key);
+      }
+      // Keep the limiter bounded even during a burst of unique identities.
+      while (buckets.size > 20000) {
+        const oldestKey = buckets.keys().next().value;
+        if (oldestKey === undefined) break;
+        buckets.delete(oldestKey);
+      }
+    }
     let rec = buckets.get(identity);
     if (!rec || now >= rec.resetAt) {
       rec = { count: 0, resetAt: now + windowMs };
