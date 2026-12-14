@@ -254,10 +254,22 @@ async function requireFirebaseAuth(req, res, next) {
     req.authUser = await verifyFirebaseIdToken(token);
     return next();
   } catch (err) {
+    // Log the Firebase verifier's reason on the server only; never expose
+    // token contents or internal credential details to the browser.
+    console.warn('[auth] Firebase ID token verification failed:', {
+      code: String((err && err.code) || 'UNKNOWN'),
+      message: String((err && err.cause && err.cause.message) || (err && err.message) || 'unknown').slice(0, 240)
+    });
+    const reason = String((err && err.cause && err.cause.code) || '');
+    const code = reason === 'auth/id-token-expired' ? 'TOKEN_EXPIRED'
+      : reason === 'auth/argument-error' ? 'TOKEN_MALFORMED'
+      : (err && err.code) || 'INVALID_AUTH_TOKEN';
     return res.status(401).json({
       ok: false,
-      code: (err && err.code) || 'INVALID_AUTH_TOKEN',
-      error: 'جلسة الدخول غير صالحة أو منتهية. يرجى إعادة المحاولة.'
+      code,
+      error: code === 'TOKEN_EXPIRED'
+        ? 'انتهت جلسة الدخول. حدّث تسجيل الدخول ثم أعد المحاولة.'
+        : 'تعذر التحقق من جلسة الدخول. أعد تسجيل الدخول، وإذا تكرر الخطأ فراجع سجل الخادم.'
     });
   }
 }
