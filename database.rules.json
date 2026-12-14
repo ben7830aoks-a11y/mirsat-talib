@@ -9,6 +9,9 @@
     },
     "publicProfiles": {
       ".read": "auth != null",
+      ".indexOn": [
+        "studentId"
+      ],
       "$uid": {
         ".write": "auth != null && auth.uid == $uid",
         ".validate": "newData.hasChildren(['username'])",
@@ -146,6 +149,9 @@
             }
           },
           "messages": {
+            ".indexOn": [
+              "createdAt"
+            ],
             "$msgId": {
               ".write": "auth != null && newData.child('senderUid').val() == auth.uid",
               ".validate": "!newData.exists() || (newData.hasChildren(['senderUid', 'senderId', 'senderName', 'text', 'createdAt']) && newData.child('senderUid').isString() && newData.child('senderUid').val() == auth.uid && newData.child('senderId').isString() && newData.child('senderName').isString() && newData.child('text').isString() && newData.child('text').val().length <= 500 && newData.child('createdAt').isNumber())"
@@ -241,6 +247,9 @@
       },
       "projects": {
         ".read": true,
+        ".indexOn": [
+          "createdAt"
+        ],
         "$projId": {
           ".write": "auth != null && ((!data.exists() && newData.child('authorUid').val() == auth.uid) || (data.exists() && data.child('authorUid').val() == auth.uid))",
           "reactions": {

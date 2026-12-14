@@ -971,7 +971,12 @@
             no.className = 'pm-secondary-action-btn';
             no.style.padding = '5px 10px';
             no.textContent = 'رفض';
-            no.onclick = () => d && u && d.ref('public/groupInvites/' + u + '/' + inv.gid).remove();
+            no.onclick = () => {
+                if (d && u) {
+                    d.ref('public/groupInvites/' + u + '/' + inv.gid).remove()
+                        .catch((err) => toast('تعذر رفض الدعوة: ' + ((err && err.code) || 'خطأ'), true));
+                }
+            };
             acts.append(ok, no);
             row.append(txt, acts);
             box.appendChild(row);

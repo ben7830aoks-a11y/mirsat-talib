@@ -6,29 +6,74 @@
    - Only the number is shown; no names.
    ========================================================================== */
 (function () {
-    let started = false;
+    let activeUid = '';
+    let connRef = null;
+    let connCb = null;
+    let mineRef = null;
+    let unloadBound = false;
+
     const uid = () => (window.getCurrentUid ? window.getCurrentUid() : '');
     const db = () => (typeof firebase !== 'undefined' && firebase.apps.length ? firebase.database() : null);
 
-    function start() {
-        const d = db(); const u = uid();
-        if (!d || !u || started) return;
-        started = true;
+    function detach(markOffline) {
+        if (connRef && connCb) {
+            try { connRef.off('value', connCb); } catch (_) {}
+        }
+        connRef = null;
+        connCb = null;
+        if (mineRef) {
+            try { mineRef.onDisconnect().cancel().catch(() => {}); } catch (_) {}
+            if (markOffline) {
+                try { mineRef.set(false).catch(() => {}); } catch (_) {}
+            }
+        }
+        mineRef = null;
+        activeUid = '';
+    }
 
-        const mine = d.ref('presence/' + u);
-        const connRef = d.ref('.info/connected');
-        connRef.on('value', (snap) => {
-            if (snap.val() !== true) return;
+    function start(forceUid) {
+        const d = db();
+        const u = String(forceUid !== undefined ? forceUid : uid() || '').trim();
+        if (!d || !u) {
+            if (activeUid) detach(true);
+            return;
+        }
+        if (activeUid === u && connRef) return;
+        if (activeUid && activeUid !== u) detach(true);
+
+        activeUid = u;
+        mineRef = d.ref('presence/' + u);
+        connRef = d.ref('.info/connected');
+        connCb = (snap) => {
+            if (!snap || snap.val() !== true || !mineRef) return;
             // Mark offline automatically if the connection drops.
-            mine.onDisconnect().set(false).then(() => mine.set(true));
-        });
+            try {
+                mineRef.onDisconnect().set(false).then(() => {
+                    if (mineRef) mineRef.set(true).catch(() => {});
+                }).catch(() => {});
+            } catch (_) {}
+        };
+        connRef.on('value', connCb);
 
-        // Sign-out: mark offline before the page reloads.
-        window.addEventListener('beforeunload', () => { mine.set(false).catch(() => {}); });
+        if (!unloadBound) {
+            unloadBound = true;
+            window.addEventListener('beforeunload', () => {
+                if (mineRef) {
+                    try { mineRef.set(false).catch(() => {}); } catch (_) {}
+                }
+            });
+        }
+    }
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('ssp:auth-changed', (e) => {
+            const nextUid = e && e.detail ? String(e.detail.uid || '') : uid();
+            start(nextUid || '');
+        });
     }
 
     const poll = setInterval(() => {
-        if (started) { clearInterval(poll); return; }
+        if (activeUid) { clearInterval(poll); return; }
         if (uid() && db()) start();
     }, 1000);
 })();

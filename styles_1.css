@@ -1406,9 +1406,11 @@ body.in-messenger-view .main-area,
 .inv-item { padding: 10px; border-radius: 10px; background: var(--c-surface); border: 1px solid rgba(100, 116, 139, 0.32); margin-bottom: 8px; font-size: 13px; transition: border-color 0.15s ease, background 0.15s ease; }
 .inv-item.is-unread { border-color: rgba(37, 99, 235, 0.45); background: rgba(37, 99, 235, 0.06); }
 .inv-item.is-read { opacity: 0.78; }
-.inv-item-message { padding: 0; }
-.inv-msg-btn { display: block; width: 100%; text-align: start; padding: 10px; border: none; background: transparent; color: inherit; cursor: pointer; border-radius: 10px; font: inherit; }
+.inv-item-message { padding: 0; display: flex; align-items: stretch; }
+.inv-msg-btn { display: block; flex: 1; min-width: 0; text-align: start; padding: 10px; border: none; background: transparent; color: inherit; cursor: pointer; border-radius: 10px; font: inherit; }
 .inv-msg-btn:hover { background: rgba(37, 99, 235, 0.08); }
+.inv-del-btn { background: transparent; border: none; color: var(--c-muted); font-size: 12px; font-weight: 700; cursor: pointer; padding: 6px 8px; border-radius: 8px; align-self: flex-start; line-height: 1; flex-shrink: 0; }
+.inv-del-btn:hover { background: rgba(239, 68, 68, 0.12); color: #dc2626; }
 .inv-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .inv-item-title { font-weight: 700; font-size: 13px; color: var(--c-text); overflow-wrap: anywhere; }
 .inv-item-time { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--c-muted); white-space: nowrap; flex-shrink: 0; }

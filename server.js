@@ -2140,6 +2140,35 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (msg.type === 'ws:refresh-token') {
+      if (!clientState.authenticated || !clientState.uid) {
+        sendJson(ws, { type: 'ws:auth-error', code: 'UNAUTHENTICATED', error: 'يجب توثيق الهوية أولاً.' });
+        return;
+      }
+      const nextToken = String(msg.token || '').trim();
+      if (!nextToken) return;
+      try {
+        const refreshedUser = await verifyFirebaseIdToken(nextToken);
+        if (refreshedUser.uid !== clientState.uid) {
+          sendJson(ws, {
+            type: 'ws:auth-error',
+            code: 'ALREADY_AUTHENTICATED',
+            error: 'تم توثيق هذا الاتصال بحساب آخر؛ افتح اتصالاً جديداً لتبديل الحساب.'
+          });
+          return;
+        }
+        clientState.authUser = refreshedUser;
+        sendJson(ws, { type: 'ws:token-refreshed', uid: clientState.uid });
+      } catch (err) {
+        sendJson(ws, {
+          type: 'ws:auth-error',
+          code: (err && err.code) || 'INVALID_AUTH_TOKEN',
+          error: 'تعذر تحديث رمز التحقق لهذا الاتصال.'
+        });
+      }
+      return;
+    }
+
     if (!clientState.authenticated || !clientState.authUser || !clientState.uid) {
       if (msg.type === 'room:join' && msg.token) {
         try {

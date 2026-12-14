@@ -33,8 +33,10 @@
     /* ==================== 1. Shared WebSocket client (/ws) ==================== */
     let ws = null;
     let wsPeerId = '';
+    let wsUid = '';
     let wsConnected = false;
     let wsAuthed = false;
+    let wsForceReconnect = false;
     let wsEverOpened = false;
     let wsFailedAttempts = 0;
     let wsDisabledReason = '';
@@ -50,6 +52,7 @@
     let joinRequestedRoomId = '';
     const authWaiters = new Set();
     const roomJoinWaiters = new Map();
+    const pendingIceByPeer = new Map(); // remotePeerId -> RTCIceCandidateInit[]
 
     function settleRoomJoinWaiters(roomId, ok) {
         const waiters = roomJoinWaiters.get(roomId);
@@ -195,16 +198,44 @@
     async function authenticateWsSocket(forceRefresh = false) {
         const token = await getAuthToken(forceRefresh);
         if (!token) return false;
+        wsUid = me().uid || '';
         return sendWs({ type: 'ws:auth', token });
     }
 
-    async function refreshAuth() {
+    function forceCloseWsForReauth(shouldReconnect = true) {
+        clearTimeout(reconnectTimer);
+        wsConnected = false;
         wsAuthed = false;
-        if (wsConnected) {
-            await authenticateWsSocket(true);
-        } else {
+        joinedRoomId = '';
+        joinRequestedRoomId = '';
+        wsForceReconnect = Boolean(shouldReconnect);
+        if (ws) {
+            const oldWs = ws;
+            ws = null;
+            try { oldWs.onclose = null; } catch (_) {}
+            try { oldWs.close(); } catch (_) {}
+        }
+        if (shouldReconnect && me().uid) {
+            wsDisabledReason = '';
             connectWs();
         }
+    }
+
+    async function refreshAuth() {
+        const nextUid = me().uid || '';
+        if (!nextUid) {
+            wsUid = '';
+            forceCloseWsForReauth(false);
+            return;
+        }
+        if (ws && ws.readyState === WebSocket.OPEN && wsAuthed && wsUid && wsUid === nextUid) {
+            const token = await getAuthToken(true);
+            if (token && sendWs({ type: 'ws:refresh-token', token })) {
+                return;
+            }
+        }
+        wsUid = nextUid;
+        forceCloseWsForReauth(true);
     }
 
     function connectWs() {
@@ -214,6 +245,7 @@
             renderStudyVoiceUi();
             return;
         }
+        if (!me().uid) return;
         if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
         try {
             ws = new WebSocket(wsUrl());
@@ -225,6 +257,7 @@
         ws.onopen = async () => {
             wsConnected = true;
             wsAuthed = false;
+            wsForceReconnect = false;
             ws._retriedAuth = false;
             wsEverOpened = true;
             wsFailedAttempts = 0;
@@ -238,21 +271,28 @@
             if (!msg || !msg.type) return;
 
             if (msg.type === 'ws:welcome') {
-                // ws.onopen already sends the initial Firebase ID token.
-                // Sending it again on the welcome frame races the first auth
-                // request and can trigger ALREADY_AUTHENTICATED, which then
-                // incorrectly flips wsAuthed back to false and blocks call rings.
                 wsPeerId = msg.peerId || '';
                 return;
             }
             if (msg.type === 'ws:authed') {
                 wsAuthed = true;
+                wsUid = msg.uid || wsUid || me().uid || '';
                 ws._retriedAuth = false;
                 Array.from(authWaiters).forEach((finish) => finish(true));
                 requestCurrentRoomJoin();
                 return;
             }
+            if (msg.type === 'ws:token-refreshed') {
+                wsAuthed = true;
+                wsUid = msg.uid || wsUid || me().uid || '';
+                return;
+            }
             if (msg.type === 'ws:auth-error') {
+                if (msg.code === 'ALREADY_AUTHENTICATED') {
+                    // Live WS identity is immutable; open a fresh socket cleanly instead of re-sending ws:auth.
+                    forceCloseWsForReauth(Boolean(me().uid));
+                    return;
+                }
                 wsAuthed = false;
                 if (!ws._retriedAuth) {
                     ws._retriedAuth = true;
@@ -312,6 +352,8 @@
         };
 
         ws.onclose = () => {
+            const shouldFastReconnect = wsForceReconnect;
+            wsForceReconnect = false;
             wsConnected = false;
             wsAuthed = false;
             joinedRoomId = '';
@@ -319,7 +361,8 @@
             Array.from(authWaiters).forEach((finish) => finish(false));
             Array.from(roomJoinWaiters.keys()).forEach((roomId) => settleRoomJoinWaiters(roomId, false));
             clearTimeout(reconnectTimer);
-            if (!wsEverOpened) {
+            if (!me().uid) return;
+            if (!wsEverOpened && !shouldFastReconnect) {
                 wsFailedAttempts++;
                 if (wsFailedAttempts >= 2) {
                     wsDisabledReason = 'خادم الصوت الفوري غير متاح على هذا الرابط';
@@ -327,7 +370,7 @@
                     return;
                 }
             }
-            reconnectTimer = setTimeout(connectWs, wsEverOpened ? 3000 : 4000);
+            reconnectTimer = setTimeout(connectWs, shouldFastReconnect ? 50 : (wsEverOpened ? 3000 : 4000));
         };
     }
 
@@ -434,11 +477,21 @@
     }
 
     function cleanupPeerConnection(remotePeerId) {
+        pendingIceByPeer.delete(remotePeerId);
         const entry = voiceState.peers.get(remotePeerId);
         if (!entry) return;
         try { entry.pc.close(); } catch (_) {}
         if (entry.audioEl && entry.audioEl.parentNode) entry.audioEl.remove();
         voiceState.peers.delete(remotePeerId);
+    }
+
+    async function flushPendingIce(remotePeerId, pc) {
+        const list = pendingIceByPeer.get(remotePeerId);
+        if (!list || !list.length || !pc || !pc.remoteDescription) return;
+        pendingIceByPeer.delete(remotePeerId);
+        for (const cand of list) {
+            try { await pc.addIceCandidate(new RTCIceCandidate(cand)); } catch (_) {}
+        }
     }
 
     function createPeerConnection(remotePeerId, initiator) {
@@ -507,6 +560,7 @@
             const pc = createPeerConnection(fromId, false);
             try {
                 await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+                await flushPendingIce(fromId, pc);
                 const ans = await pc.createAnswer();
                 await pc.setLocalDescription(ans);
                 sendWs({ type: 'voice:answer', targetPeerId: fromId, sdp: pc.localDescription });
@@ -516,11 +570,24 @@
             return;
         }
         const entry = voiceState.peers.get(fromId);
+        if (msg.type === 'voice:ice' && msg.candidate) {
+            if (!entry || !entry.pc.remoteDescription) {
+                const queue = pendingIceByPeer.get(fromId) || [];
+                if (queue.length < 50) {
+                    queue.push(msg.candidate);
+                    pendingIceByPeer.set(fromId, queue);
+                }
+                return;
+            }
+            try { await entry.pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (_) {}
+            return;
+        }
         if (!entry) return;
         if (msg.type === 'voice:answer' && msg.sdp) {
-            try { await entry.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp)); } catch (_) {}
-        } else if (msg.type === 'voice:ice' && msg.candidate) {
-            try { await entry.pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (_) {}
+            try {
+                await entry.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+                await flushPendingIce(fromId, entry.pc);
+            } catch (_) {}
         }
     }
 
@@ -555,9 +622,12 @@
             voiceState.localStream = stream;
             voiceState.inVoice = true;
             voiceState.muted = false;
-            joinWsRoom(getStudyVoiceRoomId());
+            const joined = await joinWsRoom(getStudyVoiceRoomId());
+            if (!voiceState.inVoice) return;
             startLocalMeter(stream);
-            sendWs({ type: 'voice:state', inVoice: true, muted: false, speaking: false });
+            if (joined) {
+                sendWs({ type: 'voice:state', inVoice: true, muted: false, speaking: false });
+            }
             handleVoicePeersUpdate({}, roomPeers);
             renderStudyVoiceUi();
             toast('تم الانضمام للغرفة الصوتية بالميكروفون 🎙️');
@@ -1507,6 +1577,24 @@ ${lines.join('\n')}`;
         initStudyRoomEnhancements();
         mountDictationButton($('aiChatInput'));
         mountDictationButton($('botMiniInput'));
+        window.addEventListener('ssp:auth-changed', (e) => {
+            const nextUid = e && e.detail ? String(e.detail.uid || '') : me().uid;
+            if (voiceState.inVoice) leaveStudyVoice();
+            if (!nextUid) {
+                forceCloseWsForReauth(false);
+            } else {
+                refreshAuth();
+            }
+        });
+        if (typeof firebase !== 'undefined' && firebase.auth && typeof firebase.auth === 'function') {
+            try {
+                firebase.auth().onIdTokenChanged((user) => {
+                    if (user && ws && ws.readyState === WebSocket.OPEN && wsAuthed && wsUid === user.uid) {
+                        refreshAuth();
+                    }
+                });
+            } catch (_) {}
+        }
         // Connect WS once user logs in
         const waitLogin = setInterval(() => {
             if (window.currentUser && window.currentUser.uid) {

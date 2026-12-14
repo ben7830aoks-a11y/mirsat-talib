@@ -1180,20 +1180,26 @@ window.publishGeneratedResearchToCommunity = function publishGeneratedResearchTo
     const authorName = String((u && u.username) || document.getElementById('navUsername')?.textContent || 'طالب').trim();
 
     if (typeof window.firebase !== 'undefined' && firebase.apps && firebase.apps.length && typeof firebase.database === 'function') {
+        const currentUid = window.getCurrentUid ? window.getCurrentUid() : '';
+        if (!currentUid) {
+            wbToast('سجّل الدخول أولاً للنشر السحابي في مجتمع المشاريع', true);
+            return;
+        }
         const newRef = firebase.database().ref('public/projects').push();
         newRef.set({
             id: newRef.key,
             title,
             domain: 'الذكاء الاصطناعي',
             content,
-            authorId: (window.getCurrentUid && window.getCurrentUid()) || rawId,
+            authorUid: currentUid,
+            authorId: currentUid,
             authorStudentId: rawId,
             authorName,
             createdAt: firebase.database.ServerValue.TIMESTAMP
         }).then(() => {
             wbToast('تم نشر البحث المولّد في مجتمع مشاركة المشاريع 🚀');
-        }).catch(() => {
-            wbToast('تعذر النشر السحابي حالياً', true);
+        }).catch((err) => {
+            wbToast('تعذر النشر السحابي حالياً (' + ((err && err.code) || 'خطأ') + ')', true);
         });
     } else if (Array.isArray(window.sharedProjects)) {
         window.sharedProjects.unshift({

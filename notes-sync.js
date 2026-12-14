@@ -118,8 +118,26 @@
         timer = setTimeout(push, DEBOUNCE_MS);
     }
 
-    function start() {
+    let startedUid = '';
+    let listenersBound = false;
+
+    function refreshNotesUi() {
+        if (typeof window.renderNotesList === 'function') {
+            try { window.renderNotesList(); } catch (_) {}
+        }
+    }
+
+    function start(forceUid) {
+        const u = String(forceUid !== undefined ? forceUid : uid() || '').trim();
+        if (!u || !db() || typeof notesList === 'undefined') return;
+        if (started && startedUid === u) return;
+
+        clearTimeout(timer);
+        timer = null;
+        busy = false;
         started = true;
+        startedUid = u;
+
         // The old shared cache moves to the first account that signs in on this device.
         try {
             const legacy = localStorage.getItem(LEGACY_KEY);
@@ -135,14 +153,34 @@
             indicator('✓ محفوظ تلقائياً');
             if (started) schedule();
         };
-        const flush = () => { clearTimeout(timer); push(); };
-        document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
-        window.addEventListener('pagehide', flush);
-        window.addEventListener('online', schedule);
-        pull().then(schedule).catch(err => {
+        if (!listenersBound) {
+            listenersBound = true;
+            const flush = () => { clearTimeout(timer); push(); };
+            document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+            window.addEventListener('pagehide', flush);
+            window.addEventListener('online', schedule);
+        }
+        pull().then(() => {
+            refreshNotesUi();
+            schedule();
+        }).catch(err => {
             console.error('[notes-sync] pull', err);
             indicator('⚠️ تعذر جلب ملاحظاتك من الحساب', true);
             schedule();
+        });
+    }
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('ssp:auth-changed', (e) => {
+            const nextUid = e && e.detail ? String(e.detail.uid || '') : uid();
+            if (!nextUid) {
+                clearTimeout(timer);
+                started = false;
+                startedUid = '';
+                sigs = {};
+                return;
+            }
+            start(nextUid);
         });
     }
 

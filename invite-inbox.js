@@ -179,6 +179,48 @@
         await writeNotificationPatch(id, sources, patch);
     }
 
+    async function deleteNotification(itemOrId) {
+        const d = db();
+        const u = uid();
+        const isObj = itemOrId && typeof itemOrId === 'object';
+        const id = isObj ? itemOrId.id : String(itemOrId || '').trim();
+        if (!id) return false;
+        const type = isObj ? String(itemOrId.type || '') : '';
+
+        const removedPaths = [];
+        if (type === 'battle_invite' || battle[id]) {
+            delete battle[id];
+            removedPaths.push('public/invites');
+        }
+        if (type === 'group_invite' || groups[id]) {
+            delete groups[id];
+            removedPaths.push('public/groupInvites');
+        }
+        if (notifsPublic[id]) {
+            delete notifsPublic[id];
+            removedPaths.push('public/notifications');
+        }
+        if (notifsRoot[id]) {
+            delete notifsRoot[id];
+            removedPaths.push('notifications');
+        }
+        render();
+        dispatchBellUpdate();
+
+        if (!d || !u || !removedPaths.length) return true;
+        const results = await Promise.allSettled(
+            removedPaths.map((base) => d.ref(base + '/' + u + '/' + id).remove())
+        );
+        const failed = results.find((r) => r.status === 'rejected');
+        if (failed && results.every((r) => r.status === 'rejected')) {
+            if (typeof showToast === 'function') {
+                showToast('تعذر حذف الإشعار (' + ((failed.reason && failed.reason.code) || 'خطأ') + ')', true);
+            }
+            return false;
+        }
+        return true;
+    }
+
     async function markAllRead() {
         const items = getAllNormalizedItems();
         const utils = U();
@@ -359,7 +401,18 @@
             }
         };
 
-        row.appendChild(btn);
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'inv-del-btn';
+        delBtn.title = 'حذف الإشعار';
+        delBtn.setAttribute('aria-label', 'حذف الإشعار');
+        delBtn.textContent = '✕';
+        delBtn.onclick = (e) => {
+            e.stopPropagation();
+            deleteNotification(item).catch(() => {});
+        };
+
+        row.append(btn, delBtn);
         return row;
     }
 
@@ -378,6 +431,14 @@
         const timeSpan = document.createElement('span');
         timeSpan.className = 'inv-item-time';
         timeSpan.textContent = utils.formatRelativeTime(item.timestamp);
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'inv-del-btn';
+        delBtn.title = 'حذف الإشعار';
+        delBtn.setAttribute('aria-label', 'حذف الإشعار');
+        delBtn.textContent = '✕';
+        delBtn.onclick = () => deleteNotification(item).catch(() => {});
+        timeSpan.appendChild(delBtn);
         top.append(titleSpan, timeSpan);
         row.appendChild(top);
 
@@ -548,7 +609,17 @@
                     if (typeof window.openExamsCenter === 'function') window.openExamsCenter();
                     else if (typeof showMainSection === 'function') showMainSection('exams', $('navExams'));
                 };
-                row.appendChild(btn);
+                const delExamBtn = document.createElement('button');
+                delExamBtn.type = 'button';
+                delExamBtn.className = 'inv-del-btn';
+                delExamBtn.title = 'حذف الإشعار';
+                delExamBtn.setAttribute('aria-label', 'حذف الإشعار');
+                delExamBtn.textContent = '✕';
+                delExamBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    deleteNotification(it).catch(() => {});
+                };
+                row.append(btn, delExamBtn);
                 panel.appendChild(row);
             } else if (it.type === 'battle_invite') {
                 if (it.status !== 'pending') return;
@@ -717,6 +788,7 @@
         sendMessageNotification,
         sendFriendRequestNotification,
         markNotificationRead,
+        deleteNotification,
         markConversationNotificationsRead,
         markAllRead
     };

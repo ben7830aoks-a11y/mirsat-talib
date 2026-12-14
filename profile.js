@@ -241,6 +241,12 @@
         setTimeout(applySaved, 5000);
     });
 
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('ssp:auth-changed', () => {
+            if (uid()) loadProfile();
+        });
+    }
+
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', injectProfileHeaderTrigger);
     } else {

@@ -162,14 +162,20 @@
                 }
             }
 
+            let activeFriendsRef = null;
+            let activeFriendsCb = null;
+
             function attachFirebaseFriendsListener() {
                 const myId = getActivePlayerId();
-                if (!rtdb || friendsListenerAttachedFor === myId) return;
-                friendsListenerAttachedFor = myId;
-
                 const friendsUid = window.getCurrentUid ? window.getCurrentUid() : '';
-                if (!friendsUid) return;
-                rtdb.ref('friends/' + friendsUid).on('value', (snap) => {
+                if (!rtdb || !friendsUid) return;
+                if (friendsListenerAttachedFor === friendsUid && activeFriendsRef) return;
+                if (activeFriendsRef && activeFriendsCb) {
+                    try { activeFriendsRef.off('value', activeFriendsCb); } catch (_) {}
+                }
+                friendsListenerAttachedFor = friendsUid;
+                activeFriendsRef = rtdb.ref('friends/' + friendsUid);
+                activeFriendsCb = (snap) => {
                     const arr = [];
                     if (snap && snap.exists()) {
                         snap.forEach((child) => {
@@ -182,6 +188,16 @@
                     }
                     localStorage.setItem('ssp_ff_friends_' + myId, JSON.stringify(arr));
                     renderFriendsChips(arr);
+                };
+                activeFriendsRef.on('value', activeFriendsCb, () => {});
+            }
+
+            if (typeof window !== 'undefined' && !window.__sspFfAuthBound) {
+                window.__sspFfAuthBound = true;
+                window.addEventListener('ssp:auth-changed', () => {
+                    friendsListenerAttachedFor = '';
+                    syncCurrentStudentToFirebase();
+                    attachFirebaseFriendsListener();
                 });
             }
 
@@ -2074,9 +2090,11 @@ ${sciCtx}`;
             if (studyPomoRef && studyPomoCb) studyPomoRef.off("value", studyPomoCb);
 
             const me = getActor();
+            const currentUid = (window.getCurrentUid ? window.getCurrentUid() : '') || '';
+            if (!currentUid) return;
             const statusSelect = document.getElementById("myStudyStatus");
             const currentStatus = (statusSelect && statusSelect.value) || "أراجع المحاضرات 📚";
-            const memberRef = rtdb.ref(`public/studyRoom/${activeStudyChannelId}/members/${me.uid || me.id}`);
+            const memberRef = rtdb.ref(`public/studyRoom/${activeStudyChannelId}/members/${currentUid}`);
 
             memberRef.set({
                 id: me.id,
@@ -2084,11 +2102,11 @@ ${sciCtx}`;
                 status: currentStatus,
                 online: true,
                 updatedAt: firebase.database.ServerValue.TIMESTAMP
-            });
+            }).catch(() => {});
             memberRef.onDisconnect().update({
                 online: false,
                 updatedAt: firebase.database.ServerValue.TIMESTAMP
-            });
+            }).catch(() => {});
 
             studyMembersRef = rtdb.ref(`public/studyRoom/${activeStudyChannelId}/members`);
             studyMembersCb = (snap) => {
@@ -2319,6 +2337,14 @@ ${sciCtx}`;
             if (!studyMsgsRef || attachedStudyChannelId !== activeStudyChannelId) {
                 attachStudyRoomListeners(activeStudyChannelId);
             }
+        }
+
+        if (typeof window !== "undefined" && !window.__sspStudyRoomAuthBound) {
+            window.__sspStudyRoomAuthBound = true;
+            window.addEventListener("ssp:auth-changed", () => {
+                attachedStudyChannelId = "";
+                bindStudyRoomPublicSync();
+            });
         }
 
         // 2) قسم المعارك الحية بين الأجهزة + إشعارات الدعوات + renderBattleTeams (#section-battleArena)
@@ -2839,10 +2865,33 @@ ${sciCtx}`;
             if (isApplyingRemoteBattleState) return;
             if (window.battleIsGuest) return;
             const db = getSafeBattleDb();
-            if (!db) return;
+            const myUid = (window.getCurrentUid ? window.getCurrentUid() : '') || '';
+            if (!db || !myUid) return;
             const snap = collectCurrentBattleSnapshot();
             activeBattleSyncCode = snap.roomCode;
-            db.ref(`public/battles/${snap.roomCode}`).update(snap).catch(() => {});
+            const roomRef = db.ref(`public/battles/${snap.roomCode}`);
+            roomRef.get().then((curSnap) => {
+                if (!curSnap.exists()) {
+                    return roomRef.set({
+                        roomCode: snap.roomCode,
+                        roomName: snap.roomName,
+                        hostId: snap.hostId,
+                        hostName: snap.hostName,
+                        hostUid: myUid,
+                        rounds: Number(snap.rounds) || 3,
+                        domain: snap.domain || "programming",
+                        status: "waiting",
+                        round: 0,
+                        createdAt: firebase.database.ServerValue.TIMESTAMP
+                    });
+                }
+                const cur = curSnap.val() || {};
+                if (cur.hostUid !== myUid) return null;
+                return Promise.allSettled([
+                    roomRef.child("rounds").set(Number(snap.rounds) || 3),
+                    roomRef.child("domain").set(snap.domain || "programming")
+                ]);
+            }).catch(() => {});
         }
 
         function attachBattleRoomSyncListeners(roomCode) {
@@ -2903,16 +2952,18 @@ ${sciCtx}`;
             // Host: when a guest joins, add them to team B and publish the room state,
             // so the guest's view and the host's teams both update.
             if (!window.battleIsGuest) {
-                if (window.__battleMembersRef) window.__battleMembersRef.off();
-                window.__battleMembersRef = db.ref(`public/battles/${cleanCode}/members`);
-                console.info("[battle] host listening to members of", cleanCode);
+                if (window.__battleMembersRef) {
+                    try { window.__battleMembersRef.off(); } catch (_) {}
+                }
+                window.__battleMembersRef = db.ref(`public/battles/${cleanCode}/players`);
                 window.__battleMembersRef.on("child_added", (mSnap) => {
                     if (!mSnap || !mSnap.exists()) return;
-                    console.info("[battle] member joined:", mSnap.key, mSnap.val());
+                    const myUid = (window.getCurrentUid ? window.getCurrentUid() : '') || '';
+                    if (myUid && mSnap.key === myUid) return;
                     const m = mSnap.val() || {};
-                    const oppId = m.studentId || "";
+                    const oppId = m.studentId || mSnap.key || "";
                     if (!oppId && !m.name) return;
-                    syncOpponentIntoBattleTeams({ id: oppId, studentId: oppId, name: m.name || "طالب", score: 0 });
+                    syncOpponentIntoBattleTeams({ id: oppId, studentId: oppId, name: m.name || "طالب", score: Number(m.score) || 0 });
                     publishBattleStateNow();
                 });
             }
@@ -3247,10 +3298,16 @@ ${sciCtx}`;
                     const joinUid = window.getCurrentUid ? window.getCurrentUid() : '';
                     if (joinUid && rtdb) {
                         try {
-                            await rtdb.ref(`public/battles/${code}/members/${joinUid}`).set({
+                            await rtdb.ref(`public/battles/${code}/players/${joinUid}`).set({
                                 name: getActor().name,
                                 studentId: getActor().id,
-                                joinedAt: firebase.database.ServerValue.TIMESTAMP
+                                score: 0,
+                                team: "B",
+                                maxStreak: 0,
+                                streak: 0,
+                                eliminated: false,
+                                joinedAt: firebase.database.ServerValue.TIMESTAMP,
+                                processedRound: 0
                             });
                         } catch (err) {
                             console.error("[battle] join failed:", err);
@@ -3292,6 +3349,7 @@ ${sciCtx}`;
                         return rtdb.ref(`public/invites/${tUid}`).push().set({
                             fromId: me.id,
                             fromUid: me.uid || "",
+                            senderUid: me.uid || "",
                             fromName: me.name,
                             roomCode: code,
                             roomName,

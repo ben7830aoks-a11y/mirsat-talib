@@ -656,6 +656,17 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     assert.equal(reauthErr.type, 'ws:auth-error');
     assert.equal(reauthErr.code, 'ALREADY_AUTHENTICATED');
 
+    // Same-UID token renewal succeeds while cross-UID renewal is rejected.
+    aliceWs.ws.send(JSON.stringify({ type: 'ws:refresh-token', token: bobToken }));
+    const crossRefreshErr = await aliceWs.nextMsg();
+    assert.equal(crossRefreshErr.type, 'ws:auth-error');
+    assert.equal(crossRefreshErr.code, 'ALREADY_AUTHENTICATED');
+
+    aliceWs.ws.send(JSON.stringify({ type: 'ws:refresh-token', token: aliceToken }));
+    const refreshedMsg = await aliceWs.nextMsg();
+    assert.equal(refreshedMsg.type, 'ws:token-refreshed');
+    assert.equal(refreshedMsg.uid, 'uid_alice');
+
     // Authorized group
     aliceWs.ws.send(JSON.stringify({ type: 'room:join', room: 'grp_allowed' }));
     const peersMsg = await aliceWs.nextMsg();

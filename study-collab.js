@@ -419,8 +419,12 @@
         muted: false,
         startedAt: 0,
         timer: null,
+        ringTimeoutId: null,
+        disconnectGraceId: null,
+        pendingIce: [],
         listeners: new Set()
     };
+    let dmCallSignalsBound = false;
 
     function notifyCallUi() {
         callState.listeners.forEach((fn) => { try { fn(Object.assign({}, callState)); } catch (_) {} });
@@ -507,6 +511,11 @@
     function cleanupCallResources() {
         clearInterval(callState.timer);
         callState.timer = null;
+        clearTimeout(callState.ringTimeoutId);
+        callState.ringTimeoutId = null;
+        clearTimeout(callState.disconnectGraceId);
+        callState.disconnectGraceId = null;
+        callState.pendingIce = [];
         if (callState.pc) {
             try { callState.pc.close(); } catch (_) {}
             callState.pc = null;
@@ -529,6 +538,14 @@
         callState.muted = false;
         callState.startedAt = 0;
         notifyCallUi();
+    }
+
+    async function flushDmPendingIce(pc) {
+        if (!pc || !pc.remoteDescription || !callState.pendingIce.length) return;
+        const queued = callState.pendingIce.splice(0, callState.pendingIce.length);
+        for (const cand of queued) {
+            try { await pc.addIceCandidate(new RTCIceCandidate(cand)); } catch (_) {}
+        }
     }
 
     function buildDmPeerConnection() {
@@ -561,9 +578,22 @@
             }
         };
         pc.onconnectionstatechange = () => {
-            if (pc.connectionState === 'connected' && !callState.startedAt) {
-                startTimerLoop();
-                notifyCallUi();
+            if (pc.connectionState === 'connected') {
+                clearTimeout(callState.disconnectGraceId);
+                callState.disconnectGraceId = null;
+                if (!callState.startedAt) {
+                    startTimerLoop();
+                    notifyCallUi();
+                }
+            } else if (pc.connectionState === 'disconnected') {
+                clearTimeout(callState.disconnectGraceId);
+                const cidSnapshot = callState.callId;
+                callState.disconnectGraceId = setTimeout(() => {
+                    if (callState.active && callState.callId === cidSnapshot && callState.pc && callState.pc.connectionState === 'disconnected') {
+                        toast('انقطع اتصال المكالمة الصوتية', true);
+                        endCall(true);
+                    }
+                }, 6000);
             } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
                 cleanupCallResources();
             }
@@ -610,6 +640,14 @@
                 cleanupCallResources();
                 return;
             }
+            const activeCallId = callState.callId;
+            clearTimeout(callState.ringTimeoutId);
+            callState.ringTimeoutId = setTimeout(() => {
+                if (callState.active && callState.callId === activeCallId && !callState.pc) {
+                    toast('لم يرد الصديق على المكالمة');
+                    endCall(true);
+                }
+            }, 45000);
             notifyCallUi();
         } catch (_) {
             toast('يرجى السماح بالوصول إلى الميكروفون لبدء المكالمة', true);
@@ -679,7 +717,8 @@
     }
 
     function bindDmCallSignals() {
-        if (!window.VoiceComms || !window.VoiceComms.onDmCallSignal) return;
+        if (dmCallSignalsBound || !window.VoiceComms || !window.VoiceComms.onDmCallSignal) return;
+        dmCallSignalsBound = true;
         window.VoiceComms.onDmCallSignal(async (msg) => {
             if (!msg || !msg.type) return;
             if (msg.type === 'dm-call:ring') {
@@ -723,6 +762,8 @@
                 return;
             }
             if (msg.type === 'dm-call:accept' && callState.active && callState.callId === msg.callId) {
+                clearTimeout(callState.ringTimeoutId);
+                callState.ringTimeoutId = null;
                 callState.peerId = msg.fromPeerId || callState.peerId;
                 const pc = buildDmPeerConnection();
                 startTimerLoop();
@@ -745,6 +786,7 @@
                 const pc = callState.pc || buildDmPeerConnection();
                 try {
                     await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+                    await flushDmPendingIce(pc);
                     const ans = await pc.createAnswer();
                     await pc.setLocalDescription(ans);
                     window.VoiceComms.sendWs({
@@ -758,10 +800,19 @@
                 return;
             }
             if (msg.type === 'dm-call:answer' && callState.pc && msg.sdp) {
-                try { await callState.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp)); } catch (_) {}
+                try {
+                    await callState.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+                    await flushDmPendingIce(callState.pc);
+                } catch (_) {}
                 return;
             }
-            if (msg.type === 'dm-call:ice' && callState.pc && msg.candidate) {
+            if (msg.type === 'dm-call:ice' && msg.candidate && callState.active && (!msg.callId || callState.callId === msg.callId)) {
+                if (!callState.pc || !callState.pc.remoteDescription) {
+                    if (callState.pendingIce.length < 50) {
+                        callState.pendingIce.push(msg.candidate);
+                    }
+                    return;
+                }
                 try { await callState.pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (_) {}
             }
         });
@@ -934,6 +985,14 @@
 
     function boot() {
         bindDmCallSignals();
+        window.addEventListener('ssp:auth-changed', () => {
+            if (callState.active) endCall(true);
+            else if (callState.ringingIncoming) rejectIncomingCall();
+            else cleanupCallResources();
+        });
+        window.addEventListener('beforeunload', () => {
+            if (callState.active) endCall(true);
+        });
         setTimeout(initStudyChannelsAndWhiteboard, 150);
         const waitLogin = setInterval(() => {
             if (window.currentUser && window.currentUser.uid) {

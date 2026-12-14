@@ -266,4 +266,48 @@ test('RTDB rules allow absent DM probe for deterministic participants and allow 
         assert.match(notifRule, /exam_graded/);
         assert.match(notifRule, /submissionId/);
     }
+
+    assert.deepEqual(rules.publicProfiles['.indexOn'], ['studentId']);
+    assert.deepEqual(rules.public.projects['.indexOn'], ['createdAt']);
+    assert.deepEqual(rules.public.studyRoom['$channelId'].messages['.indexOn'], ['createdAt']);
+    assert.deepEqual(rules.messages['$gid']['.indexOn'], ['createdAt']);
+});
+
+test('Client battle, project, WS, DM call, presence, notes, and notification fixes remain intact', () => {
+    const winBattle = fs.readFileSync(path.resolve(__dirname, '../win-battle.js'), 'utf8');
+    assert.match(winBattle, /authorUid:\s*currentUid/, 'AI research publish must include authorUid for RTDB rules');
+
+    const appJs = fs.readFileSync(path.resolve(__dirname, '../app.js'), 'utf8');
+    assert.doesNotMatch(appJs, /public\/battles\/\$\{code\}\/members\//, 'Classic battle join must not write non-existent members node');
+    assert.match(appJs, /public\/battles\/\$\{code\}\/players\/\$\{joinUid\}/, 'Classic battle join must write players/{uid}');
+    assert.match(appJs, /roomRef\.child\("rounds"\)\.set\(/, 'publishBattleStateNow must update scoped allowed child keys');
+    assert.match(appJs, /senderUid:\s*me\.uid \|\| ""/, 'Classic battle invite must include senderUid');
+    assert.match(appJs, /__sspFfAuthBound/, 'Friends directory listener must rebind on ssp:auth-changed');
+    assert.match(appJs, /__sspStudyRoomAuthBound/, 'Study room sync must rebind on ssp:auth-changed');
+
+    const voiceComms = fs.readFileSync(path.resolve(__dirname, '../voice-comms.js'), 'utf8');
+    assert.match(voiceComms, /type:\s*'ws:refresh-token'/, 'voice-comms must renew same-UID token via ws:refresh-token');
+    assert.match(voiceComms, /if \(msg\.code === 'ALREADY_AUTHENTICATED'\)/, 'voice-comms must recover cleanly from ALREADY_AUTHENTICATED');
+    assert.match(voiceComms, /const joined = await joinWsRoom\(getStudyVoiceRoomId\(\)\)/, 'joinStudyVoice must await room join before sending voice:state');
+    assert.match(voiceComms, /pendingIceByPeer/, 'voice-comms must queue early WebRTC ICE candidates');
+
+    const studyCollab = fs.readFileSync(path.resolve(__dirname, '../study-collab.js'), 'utf8');
+    assert.match(studyCollab, /flushDmPendingIce/, 'DM calls must flush queued early ICE candidates');
+    assert.match(studyCollab, /ringTimeoutId/, 'DM calls must time out unanswered outgoing rings');
+    assert.match(studyCollab, /disconnectGraceId/, 'DM calls must clean up stalled disconnected ICE peers');
+    assert.match(studyCollab, /dmCallSignalsBound/, 'DM call listener must register once');
+
+    const presence = fs.readFileSync(path.resolve(__dirname, '../presence.js'), 'utf8');
+    assert.match(presence, /ssp:auth-changed/, 'presence must detach previous UID and rebind on auth switch');
+    assert.match(presence, /mineRef\.set\(false\)/, 'presence must mark previous UID offline when switching');
+
+    const notesSync = fs.readFileSync(path.resolve(__dirname, '../notes-sync.js'), 'utf8');
+    assert.match(notesSync, /ssp:auth-changed/, 'notes-sync must isolate and reload per-UID caches on auth switch');
+
+    const profileJs = fs.readFileSync(path.resolve(__dirname, '../profile.js'), 'utf8');
+    assert.match(profileJs, /ssp:auth-changed/, 'profile must refresh account view on auth switch');
+
+    const inviteInbox = fs.readFileSync(path.resolve(__dirname, '../invite-inbox.js'), 'utf8');
+    assert.match(inviteInbox, /async function deleteNotification/, 'invite-inbox must implement notification deletion');
+    assert.match(inviteInbox, /deleteNotification,\s*\n\s*markConversationNotificationsRead/, 'BellNotifications must export deleteNotification');
 });
