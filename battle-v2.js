@@ -890,12 +890,6 @@
                 });
                 const resetPayload = await resetResponse.json().catch(() => ({}));
                 if (!resetResponse.ok) throw new Error(resetPayload.error || resetPayload.code || 'تعذر إعادة ضبط نتائج المباراة');
-                await d.ref('battleAnswers/' + roomCode).remove().catch(() => {});
-                await d.ref('battleLifelines/' + roomCode).remove().catch(() => {});
-                await d.ref('public/battles/' + roomCode + '/answers').remove().catch(() => {});
-                await d.ref('public/battles/' + roomCode + '/roundResults').remove().catch(() => {});
-                await d.ref('public/battles/' + roomCode + '/extraTimeRequests').remove().catch(() => {});
-                await d.ref('battleSecrets/' + roomCode).remove().catch(() => {});
                 await d.ref('public/battles/' + roomCode).update({
                     rounds: cfg.rounds,
                     roundSec: cfg.roundSec,
