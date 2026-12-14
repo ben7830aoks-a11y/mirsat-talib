@@ -49,12 +49,17 @@ try {
             round: 1,
             roundSec: 20,
             roundEndsAt: now + 20000,
+            answersClosed: false,
             question: { q: 'Sample question', options: ['A', 'B', 'C', 'D'], revealed: false },
             players: {
               'host-1': { name: 'Host', score: 0, team: 'A', streak: 0, maxStreak: 0, processedRound: 0, eliminated: false },
               'player-1': { name: 'Player', score: 0, team: 'B', streak: 0, maxStreak: 0, processedRound: 0, eliminated: false }
             },
             answers: {}
+          },
+          ROOMCLOSED: {
+            hostUid: 'host-1', status: 'playing', round: 1, roundEndsAt: now + 20000, answersClosed: true,
+            players: { 'player-1': { name: 'Player', score: 0, team: 'B', processedRound: 0, eliminated: false } }, answers: {}
           },
           ROOMEXPIRED: {
             hostUid: 'host-1', status: 'playing', round: 1, roundEndsAt: now - 10000,
@@ -104,6 +109,7 @@ try {
   await assertFails(set(ref(outsider, 'public/battles/ROOM01/answers/1/outsider'), { idx: 1, at: Date.now() }), 'non-members must not submit answers');
   await assertFails(set(ref(player, 'public/battles/ROOMEXPIRED/answers/1/player-1'), { idx: 1, at: Date.now() }), 'answers must be rejected after the round deadline');
   await assertFails(set(ref(player, 'public/battles/ROOM01/answers/1/player-1'), { idx: 1, at: Date.now(), correct: true, earned: 1000 }), 'clients must not submit trusted correctness or score fields');
+  await assertFails(set(ref(player, 'public/battles/ROOMCLOSED/answers/1/player-1'), { idx: 1, at: Date.now() }), 'players must not submit answers after the host closes the round');
 
   await assertFails(set(ref(outsider, 'messages/group1/msg1'), {
     senderId: 'outsider',
