@@ -1603,7 +1603,7 @@
                 usedExtraTime = true;
                 toast('تمت إضافة +5 ثوانٍ للجولة الحالية ⏱️');
             } else if (isHost()) {
-                const newEnd = (lastRoom.roundEndsAt || Date.now()) + 5000;
+                const newEnd = (lastRoom.roundEndsAt || battleNow()) + 5000;
                 await db().ref('public/battles/' + roomCode).update({ roundEndsAt: newEnd });
                 usedExtraTime = true;
                 toast('تمت إضافة +5 ثوانٍ للجولة الحالية ⏱️');
@@ -2127,7 +2127,7 @@
                 }
                 const r = lastRoom.round;
                 const totalMs = Math.max(1000, ((lastRoom.roundSec || 20) * 1000) + (extraTimeRoundMs[r] || 0));
-                const leftMs = Math.max(0, getEffectiveRoundEndsAt() - Date.now());
+                const leftMs = Math.max(0, getEffectiveRoundEndsAt() - battleNow());
                 const leftSec = Math.ceil(leftMs / 1000);
 
                 if (timerEl) {
