@@ -46,6 +46,69 @@
     const dmCallListeners = new Set();
     const arenaListeners = new Set();
     let roomPeers = [];
+    let joinedRoomId = '';
+    let joinRequestedRoomId = '';
+    const authWaiters = new Set();
+    const roomJoinWaiters = new Map();
+
+    function settleRoomJoinWaiters(roomId, ok) {
+        const waiters = roomJoinWaiters.get(roomId);
+        if (!waiters) return;
+        roomJoinWaiters.delete(roomId);
+        waiters.forEach((finish) => finish(ok));
+    }
+
+    function waitForWsAuth(timeoutMs = 12000) {
+        if (wsConnected && wsAuthed) return Promise.resolve(true);
+        return new Promise((resolve) => {
+            let timer = null;
+            const finish = (ok) => {
+                if (timer) clearTimeout(timer);
+                authWaiters.delete(finish);
+                resolve(Boolean(ok));
+            };
+            authWaiters.add(finish);
+            timer = setTimeout(() => finish(false), timeoutMs);
+            connectWs();
+        });
+    }
+
+    function waitForRoomJoin(roomId, timeoutMs = 12000) {
+        if (joinedRoomId === roomId) return Promise.resolve(true);
+        return new Promise((resolve) => {
+            let timer = null;
+            let waiters = roomJoinWaiters.get(roomId);
+            if (!waiters) {
+                waiters = new Set();
+                roomJoinWaiters.set(roomId, waiters);
+            }
+            const finish = (ok) => {
+                if (timer) clearTimeout(timer);
+                const current = roomJoinWaiters.get(roomId);
+                if (current) {
+                    current.delete(finish);
+                    if (!current.size) roomJoinWaiters.delete(roomId);
+                }
+                resolve(Boolean(ok));
+            };
+            waiters.add(finish);
+            timer = setTimeout(() => finish(false), timeoutMs);
+        });
+    }
+
+    function requestCurrentRoomJoin() {
+        if (!wsConnected || !wsAuthed || !currentRoom) return false;
+        if (joinedRoomId === currentRoom || joinRequestedRoomId === currentRoom) return true;
+        joinRequestedRoomId = currentRoom;
+        const sent = sendWs({
+            type: 'room:join',
+            room: currentRoom,
+            inVoice: voiceState.inVoice && currentRoom.startsWith('study:'),
+            muted: voiceState.muted
+        });
+        if (!sent) joinRequestedRoomId = '';
+        return sent;
+    }
 
     async function getAuthToken(forceRefresh = false) {
         try {
@@ -173,14 +236,8 @@
             }
             if (msg.type === 'ws:authed') {
                 wsAuthed = true;
-                if (currentRoom) {
-                    sendWs({
-                        type: 'room:join',
-                        room: currentRoom,
-                        inVoice: voiceState.inVoice && currentRoom.startsWith('study:'),
-                        muted: voiceState.muted
-                    });
-                }
+                Array.from(authWaiters).forEach((finish) => finish(true));
+                requestCurrentRoomJoin();
                 return;
             }
             if (msg.type === 'ws:auth-error') {
@@ -192,6 +249,10 @@
                 return;
             }
             if (msg.type === 'room:error') {
+                if (msg.room) {
+                    if (joinRequestedRoomId === msg.room) joinRequestedRoomId = '';
+                    settleRoomJoinWaiters(msg.room, false);
+                }
                 if (msg.code === 'ROOM_ACCESS_DENIED') {
                     toast(msg.error || 'غير مصرح لك بالانضمام إلى هذه الغرفة', true);
                 }
@@ -199,6 +260,11 @@
             }
             if (msg.type === 'room:peers' || msg.type === 'room:peer-joined' || msg.type === 'room:peer-left' || msg.type === 'voice:peers') {
                 if (msg.peerId && !wsPeerId && msg.type === 'room:peers') wsPeerId = msg.peerId;
+                if (msg.type === 'room:peers' && msg.room) {
+                    joinedRoomId = msg.room;
+                    joinRequestedRoomId = msg.room;
+                    settleRoomJoinWaiters(msg.room, true);
+                }
                 roomPeers = Array.isArray(msg.peers) ? msg.peers : [];
                 roomListeners.forEach((fn) => { try { fn(msg, roomPeers); } catch (_) {} });
                 handleVoicePeersUpdate(msg, roomPeers);
@@ -234,6 +300,10 @@
         ws.onclose = () => {
             wsConnected = false;
             wsAuthed = false;
+            joinedRoomId = '';
+            joinRequestedRoomId = '';
+            Array.from(authWaiters).forEach((finish) => finish(false));
+            Array.from(roomJoinWaiters.keys()).forEach((roomId) => settleRoomJoinWaiters(roomId, false));
             clearTimeout(reconnectTimer);
             if (!wsEverOpened) {
                 wsFailedAttempts++;
@@ -249,7 +319,7 @@
 
     async function joinWsRoom(roomId) {
         const clean = String(roomId || '').replace(/[^a-zA-Z0-9:_-]/g, '').slice(0, 80);
-        if (!clean) return;
+        if (!clean) return false;
         const changed = currentRoom && currentRoom !== clean;
         if (changed && voiceState.inVoice) {
             for (const pid of Array.from(voiceState.peers.keys())) {
@@ -257,26 +327,21 @@
             }
         }
         currentRoom = clean;
+        if (joinedRoomId !== clean) joinRequestedRoomId = '';
         connectWs();
-        if (wsConnected && wsAuthed) {
-            sendWs({
-                type: 'room:join',
-                room: clean,
-                inVoice: voiceState.inVoice && clean.startsWith('study:'),
-                muted: voiceState.muted
-            });
-        } else if (wsConnected) {
-            const token = await getAuthToken(false);
-            if (token) {
-                sendWs({
-                    type: 'room:join',
-                    room: clean,
-                    token,
-                    inVoice: voiceState.inVoice && clean.startsWith('study:'),
-                    muted: voiceState.muted
-                });
-            }
+        if (!(await waitForWsAuth())) return false;
+        requestCurrentRoomJoin();
+        return waitForRoomJoin(clean);
+    }
+
+    async function sendWsWhenReady(payload, roomId) {
+        if (roomId) {
+            if (!(await joinWsRoom(roomId))) return false;
+        } else {
+            connectWs();
+            if (!(await waitForWsAuth())) return false;
         }
+        return sendWs(payload);
     }
 
     /* ==================== 2. Live WebRTC Voice Room (Study Room) ==================== */
@@ -1392,6 +1457,7 @@ ${lines.join('\n')}`;
         refreshAuth,
         joinRoom: joinWsRoom,
         sendWs,
+        sendWsWhenReady,
         apiUrl,
         isRealtimeAvailable: () => !wsDisabledReason && !isStaticHostWithoutBackend(),
         getCurrentRoom: () => currentRoom,
