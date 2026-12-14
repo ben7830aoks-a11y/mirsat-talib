@@ -319,7 +319,7 @@
         const hasAuthProvider = typeof firebase !== 'undefined' || (typeof window !== 'undefined' && (typeof window.getAuthHeaders === 'function' || typeof window.getFirebaseIdToken === 'function'));
         const { unauthenticated, res } = await fetchWithAuthRetry(
             API_BASE + '/api/ai-transcribe',
-            (headers) => ({ method: 'POST', headers, body }),
+            (headers) => ({ method: 'POST', mode: 'cors', credentials: 'omit', headers, body }),
             { 'Content-Type': 'application/json' },
             { requireAuthToken: hasAuthProvider }
         );
