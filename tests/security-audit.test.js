@@ -76,11 +76,14 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     assert.doesNotMatch(battleRule['.write'], /^auth != null$/, 'battle room root must not allow any authenticated user to write');
     assert.match(battleRule.players['$playerUid']['.write'], /auth\.uid == \$playerUid/, 'players may write only their own player node');
     assert.match(battleRule.players['$playerUid']['.validate'], /newData\.child\('score'\)\.val\(\) == data\.child\('score'\)\.val\(\)/, 'players cannot change their own score');
+    assert.match(battleRule.players['$playerUid']['.validate'], /newData\.child\('processedRound'\)\.val\(\) == data\.child\('processedRound'\)\.val\(\)/, 'players cannot mark their own answers as processed');
+    assert.match(battleRule.players['$playerUid']['.validate'], /newData\.child\('streak'\)\.val\(\) == data\.child\('streak'\)\.val\(\)/, 'players cannot forge streak statistics');
     assert.match(battleRule.players['$playerUid']['.write'], /hostUid/, 'host may apply verified round results');
     assert.match(battleRule.answers['$round']['$playerUid']['.write'], /auth\.uid == \$playerUid/, 'players may write only their own answer node');
     assert.match(battleRule.answers['$round']['$playerUid']['.write'], /!data\.exists\(\)/, 'a player cannot overwrite an answer already submitted for the round');
     assert.match(battleRule.answers['$round']['$playerUid']['.validate'], /!newData\.hasChild\('correct'\)/, 'players cannot submit their own correctness result');
     assert.match(battleRule.answers['$round']['$playerUid']['.validate'], /!newData\.hasChild\('earned'\)/, 'players cannot submit their own score');
+    assert.match(battleRule.answers['$round']['$playerUid']['.validate'], /newData\.child\('at'\)\.val\(\) >= now - 5000/, 'answer timestamps must be server-time bounded');
     assert.equal(rules.studentSubmissions['$studentUid']['.write'], undefined, 'studentSubmissions must not have broad parent writes');
     const studentSubRule = rules.studentSubmissions['$studentUid']['$subId']['.write'];
     assert.match(studentSubRule, /!data\.exists\(\)/, 'student may only create a new submission, not overwrite a graded one');
