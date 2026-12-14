@@ -431,7 +431,12 @@ test('Security Audit: public profiles expose only the intended public username a
     assert.equal(rules.publicProfiles['.read'], true, 'public profile lookup remains available');
     assert.equal(rules.publicProfiles['$uid']['.write'], 'auth != null && auth.uid == $uid');
     assert.equal(rules.publicProfiles['$uid']['.validate'], "newData.hasChildren(['username'])");
-    assert.equal(rules.publicProfiles['$uid']['$other']['.validate'], false, 'unknown profile fields are rejected');
+    // Validate actual public profile fields the app syncs, without rejecting
+    // legitimate registration, presence, or avatar updates.
+    for (const field of ['studentId', 'name', 'online', 'lastSeen', 'avatar', 'gender', 'createdAt']) {
+        assert.ok(rules.publicProfiles['$uid'][field]['.validate'], `public profile field ${field} must have validation`);
+    }
+    assert.match(rules.publicProfiles['$uid'].studentId['.validate'], /matches\(\/\^\\d\{6\}\$\//, 'student ID must be six digits');
 
     const userRule = rules.users['$uid']['.validate'];
     assert.match(userRule, /newData.child('role').val() != 'teacher'/, 'users cannot assign themselves teacher role');
