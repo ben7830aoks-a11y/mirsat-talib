@@ -344,6 +344,15 @@
             connectWs();
             if (!(await waitForWsAuth())) return false;
         }
+        if (sendWs(payload)) return true;
+
+        // The socket may have closed between readiness confirmation and send.
+        // Reconnect, re-authenticate, and retry once instead of reporting a
+        // false "ring could not be sent" for a transient connection race.
+        wsAuthed = false;
+        connectWs();
+        if (!(await waitForWsAuth(15000))) return false;
+        if (roomId && !(await joinWsRoom(roomId))) return false;
         return sendWs(payload);
     }
 
