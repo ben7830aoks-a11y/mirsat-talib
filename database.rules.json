@@ -114,7 +114,7 @@
       "studyRoom": {
         "$channelId": {
           ".read": "auth != null",
-          ".write": "auth != null"
+          ".write": "auth != null && (data.child('ownerUid').val() == auth.uid || (!data.exists() && newData.child('ownerUid').val() == auth.uid))"
         }
       },
       "battles": {
