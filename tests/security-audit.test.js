@@ -309,6 +309,10 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     assert.equal(battleState['public/battles/ROOMSECURE/players/uid_alice'].processedRound, 0);
 
 
+    const mediaHealth = await fetch(`${baseUrl}/api/images/health`);
+    assert.equal(mediaHealth.status, 200);
+    assert.equal((await mediaHealth.json()).capabilities.battleScoring, true, 'Admin RTDB availability must be visible to health checks in test mode');
+
     // 2. All media endpoints must reject unauthenticated requests with 401
     const png1x1 = Buffer.from([
         0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
