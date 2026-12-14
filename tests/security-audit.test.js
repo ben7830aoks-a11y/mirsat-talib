@@ -187,6 +187,7 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
         'users/uid_bob': { username: 'بوب الحقيقي', studentId: '123456' },
         'conversations/grp_allowed': { createdBy: 'uid_alice', members: { uid_alice: true } },
         'conversations/grp_secret': { createdBy: 'uid_charlie', members: { uid_charlie: true } },
+        'conversations/dm_uid_alice_uid_bob': { type: 'direct', createdBy: 'uid_alice', members: { uid_alice: true, uid_bob: true } },
         'public/battles/ROOMALICE': { players: { uid_alice: { name: 'Alice' } } },
         'public/battles/ROOMBOB': { players: { uid_bob: { name: 'Bob' } } }
     };
@@ -575,6 +576,35 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     assert.equal(deniedDm.type, 'room:error');
     assert.equal(deniedDm.code, 'ROOM_ACCESS_DENIED');
 
+    // DM call signaling must be authorized against the same direct conversation.
+    const bobWs = await connectWsClient();
+    bobWs.ws.send(JSON.stringify({ type: 'ws:auth', token: bobToken }));
+    assert.equal((await bobWs.nextMsg()).type, 'ws:authed');
+
+    aliceWs.ws.send(JSON.stringify({
+        type: 'dm-call:ring', targetUid: 'uid_charlie', callId: 'call-forbidden-01'
+    }));
+    const forbiddenCall = await aliceWs.nextMsg();
+    assert.equal(forbiddenCall.type, 'dm-call:error');
+    assert.equal(forbiddenCall.code, 'DM_CALL_FORBIDDEN');
+
+    aliceWs.ws.send(JSON.stringify({
+        type: 'dm-call:ring', targetUid: 'uid_bob', callId: 'call-allowed-01'
+    }));
+    const allowedCall = await bobWs.nextMsg();
+    assert.equal(allowedCall.type, 'dm-call:ring');
+    assert.equal(allowedCall.fromUid, 'uid_alice');
+    assert.equal(allowedCall.callId, 'call-allowed-01');
+
+    // A peer ID cannot redirect a valid call to a different authenticated UID.
+    aliceWs.ws.send(JSON.stringify({
+        type: 'dm-call:ring', targetUid: 'uid_bob', targetPeerId: 'not-bobs-peer', callId: 'call-peer-mismatch'
+    }));
+    const peerMismatch = await aliceWs.nextMsg();
+    assert.equal(peerMismatch.type, 'dm-call:error');
+    assert.equal(peerMismatch.code, 'DM_CALL_TARGET_MISMATCH');
+
+    bobWs.ws.close();
     aliceWs.ws.close();
 });
 
