@@ -84,6 +84,7 @@
     let battleRoundAnswersPath = '';
     let serverTimeOffsetRef = null;
     let firebaseServerTimeOffset = 0;
+    let battleApiTimeOffset = 0;
     let invitesRef = null;
     let friendsRef = null;
     let friendsList = [];
@@ -135,7 +136,7 @@
     const ts = () => (typeof firebase !== 'undefined' && firebase.database ? firebase.database.ServerValue.TIMESTAMP : Date.now());
     // Firebase's shared server clock prevents a guest's inaccurate device clock
     // from making a freshly started multiplayer round appear already expired.
-    const battleNow = () => Date.now() + firebaseServerTimeOffset;
+    const battleNow = () => Date.now() + (roomCode && !localMode ? battleApiTimeOffset : firebaseServerTimeOffset);
     const errText = (err) => (err && (err.message || err.code)) || 'خطأ غير معروف';
     const isHost = () => !!lastRoom && lastRoom.hostUid === me();
     const toast = (msg, err) => { if (typeof showToast === 'function') showToast(msg, !!err); };
@@ -1975,9 +1976,24 @@
         }
     }
 
+    async function syncBattleApiClock() {
+        const requestStartedAt = Date.now();
+        try {
+            const { response, payload } = await fetchBattleApi('/api/battle/server-time', {});
+            const responseReceivedAt = Date.now();
+            const serverNow = Number(payload && payload.serverNow);
+            if (response.ok && Number.isFinite(serverNow)) {
+                battleApiTimeOffset = serverNow - ((requestStartedAt + responseReceivedAt) / 2);
+            }
+        } catch (_) {
+            // Keep the last known offset; room timing remains server-authored.
+        }
+    }
+
     function listenRoom() {
         const d = db();
         if (!d || !roomCode || localMode) return;
+        syncBattleApiClock();
         if (roomRef) roomRef.off();
         roomRef = d.ref('public/battles/' + roomCode);
         if (serverTimeOffsetRef) serverTimeOffsetRef.off();
