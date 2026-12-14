@@ -968,7 +968,8 @@
                 round: n,
                 question: publicQuestion,
                 roundSec,
-                roundEndsAt: endsAt
+                roundEndsAt: endsAt,
+                answersClosed: false
             });
         }
     }
@@ -1333,14 +1334,17 @@
     async function processHostRoundAnswersInternal() {
         if (!lastRoom || !isHost() || localMode || lastRoom.status !== 'playing') return;
         const d = db();
-        const round = Number(lastRoom.round) || 0;
+        const roomSnap = await d.ref(`public/battles/${roomCode}`).get();
+        const roomData = roomSnap.val() || lastRoom;
+        if (roomData.status !== 'playing') return;
+        const round = Number(roomData.round) || 0;
         const secretSnap = await d.ref(`battleSecrets/${roomCode}/${round}`).get();
         const secret = secretSnap.val() || {};
         if (!Number.isInteger(secret.answer)) return;
         const correctIdx = secret.answer;
-        const answers = (lastRoom.answers && lastRoom.answers[round]) || {};
-        const players = lastRoom.players || {};
-        const totalMs = Math.max(1000, (Number(lastRoom.roundSec) || 20) * 1000);
+        const answers = (roomData.answers && roomData.answers[round]) || {};
+        const players = roomData.players || {};
+        const totalMs = Math.max(1000, (Number(roomData.roundSec) || 20) * 1000);
 
         for (const uid of Object.keys(answers)) {
             const answer = answers[uid] || {};
@@ -1355,7 +1359,7 @@
                 let resultData = savedResult.val();
                 if (!resultData) {
                     const correct = Number(answer.idx) >= 0 && Number(answer.idx) === correctIdx;
-                    const leftMs = Math.max(0, Math.min(totalMs, (Number(lastRoom.roundEndsAt) || Date.now()) - Date.now()));
+                    const leftMs = Math.max(0, Math.min(totalMs, (Number(roomData.roundEndsAt) || Date.now()) - Date.now()));
                     const speedBonus = correct ? Math.round((leftMs / totalMs) * MAX_SPEED_BONUS) : 0;
                     const nextStreak = correct ? (Number(player.streak) || 0) + 1 : 0;
                     const multiplier = getStreakMultiplier(nextStreak);
@@ -1369,7 +1373,7 @@
                         multiplier,
                         streak: nextStreak,
                         maxStreak: Math.max(Number(player.maxStreak) || 0, nextStreak),
-                        eliminated: !correct && lastRoom.paceMode === 'sudden_death'
+                        eliminated: !correct && roomData.paceMode === 'sudden_death'
                     };
                     await resultRef.set(resultData);
                 }
@@ -1409,11 +1413,15 @@
         if (revealingRounds.has(round)) return false;
         revealingRounds.add(round);
         try {
+            await d.ref(`public/battles/${roomCode}`).update({ answersClosed: true });
+            await processHostRoundAnswers();
+            const roomSnap = await d.ref(`public/battles/${roomCode}`).get();
+            const roomData = roomSnap.val() || lastRoom;
             const secretSnap = await d.ref(`battleSecrets/${roomCode}/${round}`).get();
             const secret = secretSnap.val() || {};
-            if (!Number.isInteger(secret.answer)) return;
+            if (!Number.isInteger(secret.answer)) return false;
             const resultsSnap = await d.ref(`battleSecrets/${roomCode}/${round}/results`).get();
-            const q = lastRoom.question || {};
+            const q = roomData.question || {};
             await d.ref(`public/battles/${roomCode}/roundResults/${round}`).set({
                 answer: secret.answer,
                 explanation: secret.explanation || '',
