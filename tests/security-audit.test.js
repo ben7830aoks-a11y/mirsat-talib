@@ -320,6 +320,12 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     assert.equal(authedMsg.name, 'أليس الحقيقية');
     assert.equal(authedMsg.studentId, '654321');
 
+    // A socket must not switch identities after authentication.
+    aliceWs.ws.send(JSON.stringify({ type: 'ws:auth', token: bobToken }));
+    const reauthErr = await aliceWs.nextMsg();
+    assert.equal(reauthErr.type, 'ws:auth-error');
+    assert.equal(reauthErr.code, 'ALREADY_AUTHENTICATED');
+
     // Authorized group
     aliceWs.ws.send(JSON.stringify({ type: 'room:join', room: 'grp_allowed' }));
     const peersMsg = await aliceWs.nextMsg();
