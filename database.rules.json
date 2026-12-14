@@ -58,7 +58,7 @@
         ],
         "$msgId": {
           ".write": "auth != null && (root.child('conversations').child($gid).child('members').child(auth.uid).val() == true || root.child('conversations').child($gid).child('createdBy').val() == auth.uid) && ((!data.exists() && newData.child('senderId').val() == auth.uid) || (data.exists() && data.child('senderId').val() == auth.uid))",
-          ".validate": "newData.hasChildren(['senderId', 'text', 'createdAt']) && newData.child('senderId').val() == auth.uid"
+          ".validate": "newData.hasChildren(['senderId', 'text', 'createdAt']) && newData.child('senderId').isString() && newData.child('senderId').val() == auth.uid && (!data.exists() || newData.child('senderId').val() == data.child('senderId').val()) && newData.child('text').isString() && newData.child('text').val().length <= 500 && newData.child('createdAt').isNumber()"
         }
       }
     },
