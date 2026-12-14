@@ -158,9 +158,22 @@ async function verifyWsRoomAccess(authUser, roomId) {
     return { ok: false, code: 'INVALID_ROOM', error: 'معرّف الغرفة غير صالح.' };
   }
 
-  // Public study channels and battle arenas are open to any authenticated student
-  if (cleanRoom.startsWith('study:') || cleanRoom.startsWith('arena:')) {
+  // Public study channels remain open to authenticated users.
+  if (cleanRoom.startsWith('study:')) {
     return { ok: true, roomId: cleanRoom };
+  }
+
+  // Battle arenas are private to players listed in the authoritative RTDB room.
+  if (cleanRoom.startsWith('arena:')) {
+    const roomCode = cleanRoom.slice('arena:'.length);
+    if (!/^[A-Z0-9_-]{3,32}$/.test(roomCode)) {
+      return { ok: false, code: 'INVALID_ROOM', error: 'رمز غرفة المعركة غير صالح.' };
+    }
+    const battle = await fetchRtdbJson(`public/battles/${roomCode}`, authUser.rawToken);
+    const isPlayer = Boolean(battle && battle.players && battle.players[authUser.uid]);
+    return isPlayer
+      ? { ok: true, roomId: cleanRoom }
+      : { ok: false, code: 'ROOM_ACCESS_DENIED', error: 'هذه غرفة معركة غير موجودة أو لست من لاعبيها.' };
   }
 
   // 1-on-1 DM rooms: dm_<uidA>_<uidB>
