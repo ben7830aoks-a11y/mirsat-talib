@@ -889,6 +889,7 @@
                     }).catch(() => {});
                 }
                 await d.ref('battleAnswers/' + roomCode).remove().catch(() => {});
+                await d.ref('battleLifelines/' + roomCode).remove().catch(() => {});
                 await d.ref('public/battles/' + roomCode + '/answers').remove().catch(() => {});
                 await d.ref('public/battles/' + roomCode + '/roundResults').remove().catch(() => {});
                 await d.ref('public/battles/' + roomCode + '/extraTimeRequests').remove().catch(() => {});
