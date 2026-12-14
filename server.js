@@ -2186,9 +2186,25 @@ wss.on('connection', (ws) => {
       msg.type === 'dm-call:answer' ||
       msg.type === 'dm-call:ice'
     ) {
-      const targetUid = String(msg.targetUid || '').replace(/[^a-zA-Z0-9:_-]/g, '').slice(0, 128);
+      const targetUid = String(msg.targetUid || '').trim().slice(0, 128);
       const targetPeerId = String(msg.targetPeerId || '').slice(0, 40);
       const callId = String(msg.callId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 60);
+      const denyCallSignal = (code, error) => sendJson(ws, { type: 'dm-call:error', code, error, callId });
+      if (!targetUid || targetUid === clientState.uid || !/^[a-zA-Z0-9:_-]{1,128}$/.test(targetUid) || !callId) {
+        denyCallSignal('INVALID_CALL_TARGET', 'مستلم المكالمة أو معرّفها غير صالح.');
+        return;
+      }
+
+      // Every signal must belong to the direct conversation shared by both UIDs.
+      // Never trust targetPeerId as an authorization bypass.
+      const dmRoomId = 'dm_' + [clientState.uid, targetUid].sort().join('_');
+      const conversation = await fetchRtdbJson('conversations/' + dmRoomId, clientState.authUser && clientState.authUser.rawToken);
+      const members = conversation && conversation.members;
+      if (!members || members[clientState.uid] !== true || members[targetUid] !== true) {
+        denyCallSignal('DM_CALL_FORBIDDEN', 'لا توجد محادثة مباشرة مشتركة تسمح بهذا الاتصال.');
+        return;
+      }
+
       const outPayload = {
         type: msg.type,
         callId,
@@ -2199,17 +2215,19 @@ wss.on('connection', (ws) => {
         candidate: msg.candidate
       };
       let sent = 0;
-      if (targetPeerId && peerRegistry.has(targetPeerId)) {
+      if (targetPeerId) {
         const targetPeer = peerRegistry.get(targetPeerId);
-        if (targetPeer && targetPeer.state && targetPeer.state.authenticated) {
+        if (targetPeer && targetPeer.state && targetPeer.state.authenticated && targetPeer.state.uid === targetUid) {
           sendJson(targetPeer.ws, outPayload);
           sent = 1;
         }
-      } else if (targetUid) {
+      } else {
         sent = sendToUid(targetUid, outPayload);
       }
       if (msg.type === 'dm-call:ring' && sent === 0) {
         sendJson(ws, { type: 'dm-call:offline', callId, targetUid });
+      } else if (targetPeerId && sent === 0) {
+        denyCallSignal('DM_CALL_TARGET_MISMATCH', 'اتصال المستلم غير مطابق لهوية الطرف المقصود.');
       }
       return;
     }
