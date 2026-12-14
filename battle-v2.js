@@ -1191,9 +1191,9 @@
                 usedExtraTime = true;
                 toast('تمت إضافة +5 ثوانٍ للجولة الحالية ⏱️');
             } else {
-                const requestRef = db().ref(`public/battles/${roomCode}/extraTimeRequests/${r}/${me()}`);
+                const requestRef = db().ref(`public/battles/${roomCode}/extraTimeRequests/${me()}`);
                 const existing = await requestRef.get();
-                if (!existing.exists()) await requestRef.set(true);
+                if (!existing.exists()) await requestRef.set(r);
                 usedExtraTime = true;
                 toast('تم إرسال طلب +5 ثوانٍ إلى المضيف ⏱️');
             }
@@ -1454,9 +1454,10 @@
         if (!lastRoom || !isHost() || localMode || lastRoom.status !== 'playing' || lastRoom.answersClosed) return;
         const d = db();
         const round = Number(lastRoom.round) || 0;
-        const requestsSnap = await d.ref(`public/battles/${roomCode}/extraTimeRequests/${round}`).get();
+        const requestsSnap = await d.ref(`public/battles/${roomCode}/extraTimeRequests`).get();
         const requests = requestsSnap.val() || {};
         for (const uid of Object.keys(requests)) {
+            if (Number(requests[uid]) !== round) continue;
             const markerRef = d.ref(`battleSecrets/${roomCode}/${round}/extraTimeApplied/${uid}`);
             const marker = await markerRef.get();
             if (marker.exists()) continue;
