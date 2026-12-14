@@ -1465,9 +1465,11 @@
             const room = roomSnap.val() || lastRoom;
             if (room.status !== 'playing' || room.answersClosed) return;
             const updates = {};
-            updates[`public/battles/${roomCode}/roundEndsAt`] = (Number(room.roundEndsAt) || Date.now()) + 5000;
+            const newEnd = (Number(room.roundEndsAt) || Date.now()) + 5000;
+            updates[`public/battles/${roomCode}/roundEndsAt`] = newEnd;
             updates[`battleSecrets/${roomCode}/${round}/extraTimeApplied/${uid}`] = true;
             await d.ref().update(updates);
+            if (lastRoom && Number(lastRoom.round) === round) lastRoom.roundEndsAt = newEnd;
         }
     }
 
