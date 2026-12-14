@@ -2244,6 +2244,9 @@ wss.on('connection', (ws) => {
       const list = whiteboards.get(roomId);
       const existingIdx = list.findIndex((s) => s.id === stroke.id);
       if (existingIdx >= 0) {
+        // Stroke IDs come from clients; prevent another participant from
+        // overwriting an existing stroke by guessing/reusing its ID.
+        if (list[existingIdx].ownerPeerId !== peerId) return;
         list[existingIdx] = stroke;
       } else {
         list.push(stroke);
