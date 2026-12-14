@@ -409,7 +409,7 @@ test('Security Audit: study room writes are scoped to own member record and auth
 test('Security Audit: public profiles reject unapproved fields to prevent accidental private data exposure', () => {
     const rules = loadRules();
     const profile = rules.publicProfiles['$uid'];
-    assert.equal(profile['.read'], true, 'public profile lookup remains available');
+    assert.equal(rules.publicProfiles['.read'], true, 'public profile lookup remains available');
     assert.equal(profile['.write'], 'auth != null && auth.uid == $uid', 'only the owner may write profile data');
     assert.deepEqual(profile['$other'], { '.validate': false }, 'unknown profile fields must be rejected');
 
