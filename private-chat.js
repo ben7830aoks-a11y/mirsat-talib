@@ -790,11 +790,6 @@
         $('pmInput').disabled = false;
         $('pmSend').disabled = false;
 
-        if (window.VoiceComms) {
-            window.VoiceComms.joinRoom(activeConvId);
-            if (typingCtrl) typingCtrl.registerRoom(activeConvId);
-        }
-
         if (resolvedName === 'طالب' || resolvedName === 'صديق') {
             d.ref('publicProfiles/' + fUid).get().then((s) => {
                 if (!s.exists()) return;
@@ -818,7 +813,18 @@
                 createdAt: firebase.database.ServerValue.TIMESTAMP,
                 members: { [me()]: true, [fUid]: true }
             });
-        } catch (_) { /* already exists */ }
+        } catch (err) {
+            toast('تعذر تجهيز المحادثة للمكالمة والرسائل: ' + ((err && err.code) || 'خطأ'), true);
+            return;
+        }
+
+        // The server verifies conversations/<dm_uid_uid> before accepting a
+        // WebSocket room join or DM call ring. Join only after Firebase confirms
+        // that this conversation record has been written.
+        if (window.VoiceComms) {
+            await window.VoiceComms.joinRoom(activeConvId);
+            if (typingCtrl) typingCtrl.registerRoom(activeConvId);
+        }
         listenMessages();
         setTimeout(() => $('pmInput')?.focus(), 40);
     }
