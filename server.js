@@ -1231,12 +1231,24 @@ function isAllowedImageOrigin(originHeader) {
   if (!originHeader) return false;
   try {
     const u = new URL(originHeader);
-    const h = u.hostname.toLowerCase();
-    if (h === 'localhost' || h === '127.0.0.1' || h.endsWith('.run.app') || h.endsWith('.github.io')) {
-      return true;
-    }
-    const extra = String(process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
-    return extra.includes(u.origin);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+    const origin = u.origin;
+    const hostname = u.hostname.toLowerCase();
+
+    // Keep local development available without trusting every hosted subdomain.
+    if (hostname === 'localhost' || hostname === '127.0.0.1') return true;
+
+    // Production and preview hosts must be explicitly allow-listed. In particular,
+    // do not trust every *.github.io or *.run.app tenant.
+    const configured = String(process.env.ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean);
+    const allowed = new Set([
+      'https://ben7830aoks-a11y.github.io',
+      ...configured
+    ]);
+    return allowed.has(origin);
   } catch (_) {
     return false;
   }
