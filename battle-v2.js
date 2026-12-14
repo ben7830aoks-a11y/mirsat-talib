@@ -1795,6 +1795,12 @@
         revealingRounds.add(round);
         try {
             await d.ref(`public/battles/${roomCode}`).update({ answersClosed: true });
+            // Allow Firebase answer writes and the trusted scoring transaction to settle
+            // before publishing the round result to every player.
+            await processHostRoundAnswers();
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+            // Re-run idempotent server scoring after the 2-second settle window,
+            // then read the freshest persisted result records.
             await processHostRoundAnswers();
             const roomSnap = await d.ref(`public/battles/${roomCode}`).get();
             const roomData = roomSnap.val() || lastRoom;
