@@ -85,6 +85,7 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     assert.match(battleRule.answers['$round']['$playerUid']['.write'], /players.*exists\(\)/, 'only room members may submit answers');
     assert.match(battleRule.answers['$round']['$playerUid']['.write'], /eliminated.*!= true/, 'eliminated players cannot submit new answers');
     assert.match(battleRule.answers['$round']['$playerUid']['.write'], /answersClosed.*!= true/, 'players cannot answer after the host closes a round');
+    assert.match(battleRule.answers['$round']['$playerUid']['.write'], /round.*==.*round/, 'answers must target the active round only');
     assert.match(battleRule.answers['$round']['$playerUid']['.write'], /roundEndsAt/, 'answer submissions must respect the round deadline');
     assert.match(battleRule.extraTimeRequests['$round']['$uid']['.write'], /!data\.exists\(\)/, 'extra-time request is one-time per player per round');
     assert.ok(battleRule.extraTimeRequests, 'players must use the controlled extra-time request path');
