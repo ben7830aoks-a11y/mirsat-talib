@@ -104,11 +104,13 @@
             setBotState('bot-speaking', 2600);
             setTimeout(() => setBotState('bot-nod', 1400), 600);
         } catch (err) {
-            console.warn('[academic-assistant]', {
-                message: err && err.message ? err.message : String(err || ''),
-                status: (err && err.status) || 0,
-                code: (err && err.code) || ''
-            });
+            if ((err && err.status) !== 401 && !['UNAUTHENTICATED', 'INVALID_AUTH_TOKEN', 'TOKEN_EXPIRED'].includes((err && err.code) || '')) {
+                console.warn('[academic-assistant]', {
+                    message: err && err.message ? err.message : String(err || ''),
+                    status: (err && err.status) || 0,
+                    code: (err && err.code) || ''
+                });
+            }
             if (thinking) thinking.remove();
             const safeErrText = String((err && err.message) || 'تعذر الحصول على الرد الآن.')
                 .replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));

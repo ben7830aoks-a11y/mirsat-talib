@@ -183,6 +183,8 @@
         try {
             return await fetch(PROXY_URL, {
                 method: 'POST',
+                mode: 'cors',
+                credentials: 'omit',
                 headers,
                 body: JSON.stringify(payload),
                 signal: signal || controller.signal
@@ -283,12 +285,14 @@
             const userFriendly = formatArabicError(err);
             const errCode = (err && err.code) || '';
             const errStatus = (err && err.status) || 0;
-            console.warn('[AiService.ask]', {
-                message: err && err.message ? err.message : String(err || ''),
-                status: errStatus,
-                code: errCode,
-                proxyUrl: PROXY_URL
-            });
+            if (errStatus !== 401 && errCode !== 'UNAUTHENTICATED' && errCode !== 'INVALID_AUTH_TOKEN' && errCode !== 'TOKEN_EXPIRED') {
+                console.warn('[AiService.ask]', {
+                    message: err && err.message ? err.message : String(err || ''),
+                    status: errStatus,
+                    code: errCode,
+                    proxyUrl: PROXY_URL
+                });
+            }
             const enrichedErr = new Error(userFriendly);
             enrichedErr.code = errCode;
             enrichedErr.status = errStatus;

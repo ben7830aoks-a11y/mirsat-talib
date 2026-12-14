@@ -190,7 +190,7 @@ export default {
 
         if (request.method === 'OPTIONS') {
             if (origin && !isOriginAllowed) {
-                return new Response(null, { status: 204, headers: { 'Vary': 'Origin' } });
+                return new Response(null, { status: 403, headers: { ...corsHeaders, 'Vary': 'Origin, Access-Control-Request-Headers' } });
             }
             return new Response(null, { status: 204, headers: corsHeaders });
         }
