@@ -31,7 +31,6 @@
     const authorizedBlobCache = new Map();
     const MAX_AUTHORIZED_BLOB_CACHE = 120;
     let backendCapsPromise = null;
-    let lastMediaAuthWarnAt = 0;
 
     function clearMediaCaches() {
         mediaAvailabilityCache.clear();
