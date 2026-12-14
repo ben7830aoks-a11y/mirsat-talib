@@ -1818,11 +1818,6 @@ app.delete('/api/videos/:id', requireFirebaseAuth, (req, res) => {
 
 // Transcribe audio using gemini-3.5-transcribe
 app.post('/api/ai-transcribe', requireFirebaseAuth, aiRateLimiter, async (req, res) => {
-  const ai = getAiClient();
-  if (!ai) {
-    return res.status(503).json({ error: 'GEMINI_API_KEY غير مضبوط على الخادم' });
-  }
-
   let mime = 'audio/webm';
   let dataBase64 = '';
 
@@ -1851,6 +1846,11 @@ app.post('/api/ai-transcribe', requireFirebaseAuth, aiRateLimiter, async (req, r
     if (!dataBase64 || Buffer.byteLength(dataBase64, 'base64') > MAX_VOICE_NOTE_BYTES) {
       return res.status(400).json({ error: 'Invalid or oversized audio payload' });
     }
+  }
+
+  const ai = getAiClient();
+  if (!ai) {
+    return res.status(503).json({ error: 'GEMINI_API_KEY غير مضبوط على الخادم' });
   }
 
   try {
