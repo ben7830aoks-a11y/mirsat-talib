@@ -426,7 +426,8 @@ test('Security Audit: study room writes are scoped to own member record and auth
     assert.match(channel.messages['$msgId']['.write'], /newData.child\('senderUid'\).val\(\) == auth.uid/);
     assert.match(channel.messages['$msgId']['.validate'], /newData.child\('senderUid'\).val\(\) == auth.uid/);
     assert.match(channel.messages['$msgId']['.validate'], /newData.child\('text'\).val\(\).length <= 500/);
-    assert.equal(channel.pomodoro['.write'], 'auth != null');
+    assert.match(channel.pomodoro['.write'], /auth != null/);
+    assert.match(channel.pomodoro['.write'], /child\('members'\)\.child\(auth\.uid\)\.exists\(\)/, 'only authenticated members of the study channel may control its shared Pomodoro');
     const app = fs.readFileSync(path.resolve(__dirname, '../app.js'), 'utf8');
     assert.match(app, /senderUid: \(window.getCurrentUid \? window.getCurrentUid\(\) : ''\)/);
 });
