@@ -154,7 +154,7 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
             }
         },
         'battleSecrets/ROOMSECURE/1': { answer: 2 },
-        'battleAnswers/ROOMSECURE/1/uid_alice': { idx: 2, at: Date.now() - 1000 },
+        'battleAnswers/ROOMSECURE/1': { uid_alice: { idx: 2, at: Date.now() - 1000 } },
         'public/battles/ROOMSECURE/players/uid_alice': { name: 'Alice', score: 0, streak: 0, maxStreak: 0, processedRound: 0, eliminated: false },
         'public/battles/ROOMSECURE/players/uid_bob': { name: 'Bob', score: 0, streak: 0, maxStreak: 0, processedRound: 0, eliminated: false }
     };
