@@ -49,6 +49,11 @@ try {
               'player-1': { name: 'Player', score: 0, team: 'B', streak: 0, maxStreak: 0, processedRound: 0, eliminated: false }
             },
             answers: {}
+          },
+          ROOMEXPIRED: {
+            hostUid: 'host-1', status: 'playing', round: 1, roundEndsAt: now - 10000,
+            players: { 'player-1': { name: 'Player', score: 0, team: 'B', processedRound: 0, eliminated: false } },
+            answers: {}
           }
         }
       },
@@ -83,6 +88,7 @@ try {
   await assertSucceeds(set(ref(player, 'public/battles/ROOM01/answers/1/player-1'), { idx: 1, at: Date.now() }), 'a room member may submit one answer');
   await assertFails(set(ref(player, 'public/battles/ROOM01/answers/1/player-1'), { idx: 0, at: Date.now() }), 'an answer must not be overwritten');
   await assertFails(set(ref(outsider, 'public/battles/ROOM01/answers/1/outsider'), { idx: 1, at: Date.now() }), 'non-members must not submit answers');
+  await assertFails(set(ref(player, 'public/battles/ROOMEXPIRED/answers/1/player-1'), { idx: 1, at: Date.now() }), 'answers must be rejected after the round deadline');
   await assertFails(set(ref(player, 'public/battles/ROOM01/answers/1/player-1'), { idx: 1, at: Date.now(), correct: true, earned: 1000 }), 'clients must not submit trusted correctness or score fields');
 
   await assertFails(set(ref(outsider, 'messages/group1/msg1'), {
