@@ -124,10 +124,7 @@ function jsonResponse(data, status, corsHeaders) {
     });
 }
 
-const DEFAULT_ALLOWED_ORIGINS = [
-    'https://ben7830aoks-a11y.github.io',
-    'https://ben7830aoks-a11y.github.io' // GitHub Pages deployment origin (kept explicit for Worker config parity)
-];
+const DEFAULT_ALLOWED_ORIGINS = ['https://ben7830aoks-a11y.github.io'];
 const SAFE_CORS_REQUEST_HEADERS = new Set(['content-type', 'authorization']);
 
 function normalizeOrigin(raw) {
@@ -169,7 +166,6 @@ function buildCorsContext(request, env) {
 
     const corsHeaders = {
         'Access-Control-Allow-Methods': 'POST, OPTIONS',
-        'Access-Control-Allow-Credentials': 'false',
         'Access-Control-Allow-Headers': allowHeaders,
         'Access-Control-Max-Age': '86400',
         'Vary': 'Origin, Access-Control-Request-Headers'
