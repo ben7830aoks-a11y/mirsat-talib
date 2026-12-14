@@ -2545,6 +2545,10 @@ app.post('/api/battle/prepare-round', requireFirebaseAuth, battleProcessLimiter,
     if (!['waiting', 'finished', 'playing'].includes(room.status)) return res.status(409).json({ ok: false, code: 'ROUND_NOT_ALLOWED', error: 'حالة الغرفة لا تسمح بتجهيز الجولة.' });
     const secretRef = battleDb.ref(`battleSecrets/${roomCode}/${round}`);
     await secretRef.set({ answer: question.answer, explanation: question.explanation || '', q: question.q, options: question.options });
+    // Authoritative round start/deadline: use server clock, never the host device clock.
+    const roundSec = Math.max(10, Math.min(60, Number(room.roundSec) || 20));
+    const publicQuestion = { q: question.q, options: question.options, revealed: false };
+    await roomRef.update({ status: 'playing', round, question: publicQuestion, roundSec, roundEndsAt: Date.now() + roundSec * 1000, answersClosed: false });
     const wrongIndices = question.options.map((_, index) => index).filter((index) => index !== question.answer);
     const players = room.players || {};
     const lifelineUpdates = {};
