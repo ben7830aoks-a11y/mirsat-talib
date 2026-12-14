@@ -2262,7 +2262,8 @@ wss.on('connection', (ws) => {
       for (let i = list.length - 1; i >= 0; i--) {
         if (list[i].ownerPeerId === peerId) { idx = i; break; }
       }
-      if (idx === -1) idx = list.length - 1;
+      // Never let a participant undo another user's stroke as a fallback.
+      if (idx === -1) return;
       list.splice(idx, 1);
       broadcastRoom(roomId, { type: 'wb:state', room: roomId, strokes: list });
       return;
