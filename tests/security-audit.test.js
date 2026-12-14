@@ -717,6 +717,15 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     assert.equal(peerMismatch.type, 'dm-call:error');
     assert.equal(peerMismatch.code, 'DM_CALL_TARGET_MISMATCH');
 
+    // Busy recipients must include the original caller UID when auto-rejecting;
+    // the server requires both target UID and authenticated peer ID.
+    const dmCallClient = fs.readFileSync(path.resolve(__dirname, '../study-collab.js'), 'utf8');
+    assert.match(
+        dmCallClient,
+        /type: 'dm-call:reject',[\s\S]{0,180}callId: msg\.callId,[\s\S]{0,180}targetUid: msg\.fromUid,[\s\S]{0,180}targetPeerId: msg\.fromPeerId/,
+        'busy-call auto-reject must include the caller UID and peer ID'
+    );
+
     bobWs.ws.close();
     aliceWs.ws.close();
 });
