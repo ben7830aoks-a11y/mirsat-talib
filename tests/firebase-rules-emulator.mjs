@@ -103,7 +103,7 @@ try {
   await assertFails(set(ref(player, 'battleSecrets/ROOM01/1'), { answer: 3 }), 'players must not overwrite private answer keys');
   await assertFails(set(ref(host, 'battleSecrets/ROOM01/1'), { answer: 3, q: 'Changed', options: ['A', 'B', 'C', 'D'] }), 'host must not replace an existing answer key');
   await assertFails(set(ref(host, 'battleSecrets/ROOM01/1/results/player-1'), { correct: true, earned: 999 }), 'host client must not forge trusted round results');
-  await assertSucceeds(set(ref(host, 'battleSecrets/ROOM01/1/extraTimeApplied/player-1'), true), 'host may mark a one-time extra-time application');
+  await assertSucceeds(set(ref(host, 'battleSecrets/ROOM01/1/extraTimeApplied/bot_ai'), true), 'host may mark a one-time extra-time application');
   await assertFails(set(ref(host, 'battleSecrets/ROOM01'), null), 'host client cannot erase private round keys; backend reset handles cleanup');
   await assertFails(set(ref(outsider, 'public/battles/ROOM01/players/outsider'), { name: 'Late joiner', score: 0, team: 'A', processedRound: 0 }), 'new players must not join after a match starts');
 
