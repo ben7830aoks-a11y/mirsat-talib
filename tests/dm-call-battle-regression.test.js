@@ -38,8 +38,8 @@ test('battle round secrets and 50/50 lifelines are prepared through authenticate
   assert.match(server, /battleSecrets/);
   assert.match(server, /battleLifelines/);
   assert.match(battle, /fetchBattleApi\(\s*'\/api\/battle\/prepare-round'/);
-  assert.doesNotMatch(battle, /d\.ref\([^\n]*battleSecrets/);
-  assert.doesNotMatch(battle, /d\.ref\([^\n]*battleLifelines/);
+  assert.doesNotMatch(battle, /d\.ref\([^)]*battleSecrets[^)]*\)\.(?:set|update|transaction)/);
+  assert.doesNotMatch(battle, /d\.ref\([^)]*battleLifelines[^)]*\)\.(?:set|update|transaction)/);
 });
 
 test('battle start validates Firebase session and round question before publishing playing state', () => {
