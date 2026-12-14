@@ -42,6 +42,7 @@
     let usedQuestionTexts = new Set();
     let arenaWsBound = false;
     let hostAdvanceLock = false;
+    const hostProcessedAnswers = new Set();
     let soundEnabled = true;
     let lobbyTab = 'create';
 
@@ -366,6 +367,7 @@
     }
 
     function resetMatchClientState() {
+        hostProcessedAnswers.clear();
         answeredRound = 0;
         selectedIdxForRound = {};
         myStreak = 0;
@@ -1279,8 +1281,6 @@
             }, 3400);
         }
     }
-
-    const hostProcessedAnswers = new Set();
 
     async function processHostRoundAnswers() {
         if (!lastRoom || !isHost() || localMode || lastRoom.status !== 'playing') return;
