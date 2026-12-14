@@ -192,8 +192,17 @@
         if (!user || typeof user.getIdToken !== 'function') return '';
         try {
             return await user.getIdToken(Boolean(forceRefresh));
-        } catch (_) {
-            return '';
+        } catch (firstErr) {
+            // Recover once from stale auth state by reloading the Firebase user,
+            // then force-refresh its ID token. Do not silently return an old token.
+            try {
+                await user.reload();
+                const refreshedUser = auth.currentUser || user;
+                return await refreshedUser.getIdToken(true);
+            } catch (secondErr) {
+                console.error('[auth] Firebase ID token refresh failed:', secondErr && secondErr.code || secondErr);
+                return '';
+            }
         }
     };
 
