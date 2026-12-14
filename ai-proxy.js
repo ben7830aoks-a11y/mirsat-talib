@@ -104,15 +104,23 @@ export async function verifyFirebaseIdToken(token, projectId = DEFAULT_PROJECT_I
 
 function checkRateLimit(uid) {
     const now = Date.now();
-    if (rateLimitMap.size > 5000) rateLimitMap.clear();
+    // Expire old identities instead of clearing the whole map: clearing it would
+    // reset every active user's quota when an attacker creates many identities.
+    if (rateLimitMap.size >= 5000) {
+        for (const [key, entry] of rateLimitMap) {
+            if (now - entry.windowStart >= RATE_WINDOW_MS) rateLimitMap.delete(key);
+        }
+    }
+
     const entry = rateLimitMap.get(uid);
     if (!entry || now - entry.windowStart >= RATE_WINDOW_MS) {
+        // Bound memory under high-cardinality traffic. Fail closed for new UIDs
+        // until an expired slot is available rather than evicting active quotas.
+        if (!entry && rateLimitMap.size >= 10000) return false;
         rateLimitMap.set(uid, { windowStart: now, count: 1 });
         return true;
     }
-    if (entry.count >= RATE_MAX_REQUESTS) {
-        return false;
-    }
+    if (entry.count >= RATE_MAX_REQUESTS) return false;
     entry.count++;
     return true;
 }
@@ -183,9 +191,24 @@ export default {
             }, 429, corsHeaders);
         }
 
+        // Reject oversized request bodies before JSON parsing to limit memory
+        // pressure from prompt/history/image payloads (including chunked requests).
+        const declaredLength = Number(request.headers.get('Content-Length') || 0);
+        const MAX_REQUEST_BYTES = 1_500_000;
+        if (declaredLength > MAX_REQUEST_BYTES) {
+            return jsonResponse({ ok: false, code: 'PAYLOAD_TOO_LARGE', error: 'Request body too large' }, 413, corsHeaders);
+        }
+
         let body;
         try {
-            body = await request.json();
+            const rawBody = await request.text();
+            if (new TextEncoder().encode(rawBody).byteLength > MAX_REQUEST_BYTES) {
+                return jsonResponse({ ok: false, code: 'PAYLOAD_TOO_LARGE', error: 'Request body too large' }, 413, corsHeaders);
+            }
+            body = JSON.parse(rawBody);
+            if (!body || typeof body !== 'object' || Array.isArray(body)) {
+                return jsonResponse({ ok: false, code: 'BAD_JSON', error: 'JSON object required' }, 400, corsHeaders);
+            }
         } catch (_) {
             return jsonResponse({ ok: false, code: 'BAD_JSON', error: 'Bad JSON' }, 400, corsHeaders);
         }
@@ -230,14 +253,20 @@ export default {
             reqPayload.systemInstruction = { parts: [{ text: body.systemInstruction.slice(0, 3000) }] };
         }
 
-        const upstream = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`,
-            {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(reqPayload)
-            }
-        );
+        let upstream;
+        try {
+            upstream = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(reqPayload),
+                    signal: AbortSignal.timeout(45_000)
+                }
+            );
+        } catch (_) {
+            return jsonResponse({ ok: false, code: 'UPSTREAM_UNAVAILABLE', error: 'AI service temporarily unavailable' }, 502, corsHeaders);
+        }
         if (!upstream.ok) {
             return jsonResponse({ ok: false, code: 'UPSTREAM_ERROR', error: 'Upstream AI error' }, 502, corsHeaders);
         }

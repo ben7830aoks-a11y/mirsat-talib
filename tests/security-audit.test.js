@@ -32,11 +32,40 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
         'newData.isString() && newData.val() === auth.uid'
     );
 
+    // Invite records use fromUid in battle/group flows; allow sender creation
+    // and sender-owned updates while retaining recipient inbox control.
+    for (const path of ['invites', 'groupInvites']) {
+        assert.equal(rules.public[path]['$uid']['.write'], undefined, `${path}: no broad inbox-level write permission`);
+        const inviteRule = rules.public[path]['$uid']['$inviteId'];
+        const writeRule = inviteRule['.write'];
+        assert.match(writeRule, /!data\.exists\(\)/, `${path}: sender creation only`);
+        assert.match(writeRule, /newData\.child\('fromUid'\)\.val\(\) == auth\.uid/, `${path}: sender must match authenticated UID on create`);
+        assert.match(writeRule, /data\.child\('fromUid'\)\.val\(\) == auth\.uid/, `${path}: existing sender owns updates`);
+        assert.match(writeRule, /auth\.uid == \$uid/, `${path}: recipient manages own inbox`);
+        assert.match(inviteRule['.validate'], /newData\.child\('fromUid'\)\.val\(\) == data\.child\('fromUid'\)\.val\(\)/, `${path}: fromUid cannot be changed after creation`);
+        assert.match(inviteRule['.validate'], /newData\.child\('senderUid'\)\.val\(\) == data\.child\('senderUid'\)\.val\(\)/, `${path}: senderUid cannot be changed after creation`);
+    }
+
     // Private per-user paths
     assert.equal(rules.userNotes['$uid']['.read'], 'auth != null && auth.uid == $uid');
     assert.equal(rules.userNotes['$uid']['.write'], 'auth != null && auth.uid == $uid');
+    assert.equal(rules.users['$uid']['.read'], 'auth != null && auth.uid == $uid');
     assert.equal(rules.users['$uid']['.write'], 'auth != null && auth.uid == $uid');
     assert.equal(rules.notifications['$uid']['.read'], 'auth != null && auth.uid == $uid');
+    assert.equal(rules.studentSubmissions['$studentUid']['.write'], undefined, 'studentSubmissions must not have broad parent writes');
+    const studentSubRule = rules.studentSubmissions['$studentUid']['$subId']['.write'];
+    assert.match(studentSubRule, /!data\.exists\(\)/, 'student may only create a new submission, not overwrite a graded one');
+    assert.match(studentSubRule, /auth\.uid == \$studentUid/, 'student write must be scoped to their own UID');
+    assert.match(studentSubRule, /newData\.child\('studentUid'\)\.val\(\) == auth\.uid/, 'submission must bind to authenticated student');
+    assert.match(studentSubRule, /!newData\.hasChild\('score'\)/, 'student cannot submit their own score');
+    assert.match(studentSubRule, /!newData\.hasChild\('grade'\)/, 'student cannot submit their own grade');
+
+    for (const path of ['submissions', 'examSubmissions']) {
+        const rule = rules[path]['$subId']['.write'];
+        assert.match(rule, /!data\.hasChild\('score'\)/, `${path}: student cannot modify a graded record`);
+        assert.match(rule, /newData\.child\('studentUid'\)\.val\(\) == auth\.uid/, `${path}: student identity must remain owner`);
+    }
+
 });
 
 test('Security Audit: AiService never reads or sends client API keys', () => {
