@@ -49,7 +49,7 @@ try {
             round: 1,
             roundSec: 20,
             roundEndsAt: now + 20000,
-            question: { answer: 1 },
+            question: { q: 'Sample question', options: ['A', 'B', 'C', 'D'], revealed: false },
             players: {
               'host-1': { name: 'Host', score: 0, team: 'A', streak: 0, maxStreak: 0, processedRound: 0, eliminated: false },
               'player-1': { name: 'Player', score: 0, team: 'B', streak: 0, maxStreak: 0, processedRound: 0, eliminated: false }
@@ -77,6 +77,8 @@ try {
   await assertSucceeds(get(ref(player, 'publicProfiles/player-1')), 'authenticated profile lookup must remain available');
   await assertSucceeds(get(ref(host, 'battleSecrets/ROOM01/1')), 'only the room host must be able to read private answer keys');
   await assertFails(get(ref(player, 'battleSecrets/ROOM01/1')), 'players must not read private answer keys');
+  const publicQuestion = await get(ref(player, 'public/battles/ROOM01/question'));
+  assert.equal(publicQuestion.val().answer, undefined, 'public room question must not expose its answer before reveal');
   await assertSucceeds(get(ref(player, 'battleLifelines/ROOM01/1/player-1')), 'players may read their own private 50/50 hint');
   await assertFails(get(ref(player, 'battleLifelines/ROOM01/1/host-1')), 'players must not read another player’s 50/50 hint');
   await assertSucceeds(set(ref(host, 'battleLifelines/ROOM01/1/outsider'), { hiddenIndices: [0, 2] }), 'host may provision private 50/50 hints');
