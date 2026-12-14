@@ -237,8 +237,8 @@
     "userExamResults": {
       "$studentUid": {
         ".read": "auth != null && (auth.uid == $studentUid || root.child('teachers').child(auth.uid).exists() || root.child('users').child(auth.uid).child('role').val() == 'teacher')",
-        ".write": "auth != null && (auth.uid == $studentUid || root.child('teachers').child(auth.uid).exists() || root.child('users').child(auth.uid).child('role').val() == 'teacher')",
         "$exerciseId": {
+          ".write": "auth != null && (root.child('teachers').child(auth.uid).exists() || root.child('users').child(auth.uid).child('role').val() == 'teacher' || (auth.uid == $studentUid && (!data.exists() || data.child('gradedByTeacher').val() != true)))",
           ".validate": "newData.hasChildren(['score'])"
         }
       }
