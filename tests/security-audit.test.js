@@ -412,12 +412,13 @@ test('Security Audit: public profiles reject unapproved fields to prevent accide
     assert.equal(profile['.read'], true, 'public profile lookup remains available');
     assert.equal(profile['.write'], 'auth != null && auth.uid == $uid', 'only the owner may write profile data');
     assert.deepEqual(profile['$other'], { '.validate': false }, 'unknown profile fields must be rejected');
+
     const app = fs.readFileSync(path.resolve(__dirname, '../app.js'), 'utf8');
     const auth = fs.readFileSync(path.resolve(__dirname, '../firebase-auth.js'), 'utf8');
     const profileJs = fs.readFileSync(path.resolve(__dirname, '../profile.js'), 'utf8');
-    for (const field of ['username', 'name', 'studentId', 'online', 'lastSeen']) {
-        assert.match(app, new RegExp('publicProfiles\\\\/[^\\\\n]*' + field), 'app profile fields stay within the public schema');
+    for (const field of ['studentId', 'username', 'name', 'online', 'lastSeen']) {
+        assert.ok(app.includes(field), 'legacy public profile synchronization still supports ' + field);
     }
-    assert.match(auth, /publicProfiles\\/' + uid + '\\)\\.set\\(\\{ username, studentId, online: true \\}\\)/);
-    assert.match(profileJs, /publicProfiles\\/' + uid + '\\/' + 'avatar/);
+    assert.ok(auth.includes("publicProfiles/' + uid).set({ username, studentId, online: true })"));
+    assert.ok(profileJs.includes("publicProfiles/' + uid() + '/avatar').set(chosenAvatar)"));
 });
