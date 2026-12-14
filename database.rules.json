@@ -159,15 +159,15 @@
           ".write": "auth != null && (data.child('hostUid').val() == auth.uid || (!data.exists() && newData.child('hostUid').val() == auth.uid))",
           "players": {
             "$playerUid": {
-              ".write": "auth != null && auth.uid == $playerUid && (root.child('public').child('battles').child($roomCode).child('status').val() == 'waiting' || root.child('public').child('battles').child($roomCode).child('status').val() == 'playing')",
-              ".validate": "!newData.exists() || newData.hasChildren(['name', 'score', 'team'])"
+              ".write": "auth != null && (auth.uid == $playerUid || auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val())",
+              ".validate": "!newData.exists() || (newData.hasChildren(['name', 'score', 'team']) && ((auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()) || (!data.exists() && newData.child('score').val() == 0) || newData.child('score').val() == data.child('score').val()))"
             }
           },
           "answers": {
             "$round": {
               "$playerUid": {
-                ".write": "auth != null && auth.uid == $playerUid && !data.exists() && root.child('public').child('battles').child($roomCode).child('status').val() == 'playing'",
-                ".validate": "!newData.exists() || (newData.hasChildren(['idx', 'correct', 'earned', 'at']) && newData.child('idx').isNumber() && newData.child('idx').val() >= 0 && newData.child('idx').val() <= 10 && newData.child('correct').isBoolean() && newData.child('earned').isNumber() && newData.child('earned').val() >= 0 && newData.child('at').isNumber())"
+                ".write": "auth != null && !data.exists() && root.child('public').child('battles').child($roomCode).child('status').val() == 'playing' && (auth.uid == $playerUid || (auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val() && $playerUid == 'bot_ai'))",
+                ".validate": "!newData.exists() || (newData.hasChildren(['idx', 'at']) && newData.child('idx').isNumber() && newData.child('idx').val() >= -1 && newData.child('idx').val() <= 10 && newData.child('at').isNumber() && !newData.hasChild('correct') && !newData.hasChild('earned'))"
               }
             }
           }
