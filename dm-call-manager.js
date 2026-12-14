@@ -43,7 +43,7 @@ function incomingDialog(c){
  const row=document.createElement('div');row.style.cssText='display:flex;gap:10px;justify-content:center;margin-top:16px';
  const a=document.createElement('button');a.textContent='قبول';a.style.cssText='background:#16a34a;color:white;border:0;border-radius:9px;padding:10px 18px';
  const r=document.createElement('button');r.textContent='رفض';r.style.cssText='background:#dc2626;color:white;border:0;border-radius:9px;padding:10px 18px';
- a.onclick=async()=>{a.disabled=r.disabled=true;try{await peer(c);await send('dm-call:accept',c);c.status='accepted';d.remove();c.dialog=null;toast('تم قبول المكالمة، جارٍ الاتصال…');}catch(e){finish(c,true,'accept-error');toast(e.message||'تعذر قبول المكالمة',true);}};
+ a.onclick=async()=>{a.disabled=r.disabled=true;timerOff(c);try{await peer(c);await send('dm-call:accept',c);c.status='accepted';d.remove();c.dialog=null;toast('تم قبول المكالمة، جارٍ الاتصال…');}catch(e){finish(c,true,'accept-error');toast(e.message||'تعذر قبول المكالمة',true);}};
  r.onclick=()=>{send('dm-call:reject',c).catch(()=>{});finish(c,false,'rejected');toast('تم رفض المكالمة');};
  row.append(a,r);box.append(h,p,row);d.append(box);
  document.body.append(d);
