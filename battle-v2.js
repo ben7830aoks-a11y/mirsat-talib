@@ -1322,25 +1322,13 @@
             delete publicQuestion.answer;
             delete publicQuestion.explanation;
             publicQuestion.revealed = false;
-            const secretRef = d.ref(`battleSecrets/${roomCode}/${n}`);
-            const existingSecret = await secretRef.get();
-            if (!existingSecret.exists()) {
-                await secretRef.set({
-                    answer: q.answer,
-                    explanation: q.explanation || '',
-                    q: q.q || '',
-                    options: q.options || []
-                });
+            const { response: prepareResponse, payload: preparePayload } = await fetchBattleApi(
+                '/api/battle/prepare-round',
+                { roomCode, round: n, question: { q: q.q, options: q.options, answer: q.answer, explanation: q.explanation || '' } }
+            );
+            if (!prepareResponse.ok) {
+                throw new Error(mapBattleApiError(preparePayload.code, preparePayload.error || 'تعذر تجهيز بيانات الجولة على الخادم'));
             }
-            const wrongIndices = (q.options || []).map((_, i) => i).filter((i) => i !== q.answer);
-            const lifelineWrites = Object.keys(lastRoom.players || {}).map(async (uid) => {
-                const lifeRef = d.ref(`battleLifelines/${roomCode}/${n}/${uid}`);
-                const existingLife = await lifeRef.get();
-                if (existingLife.exists()) return;
-                const shuffled = wrongIndices.slice().sort(() => Math.random() - 0.5);
-                return lifeRef.set({ hiddenIndices: shuffled.slice(0, 2) });
-            });
-            await Promise.all(lifelineWrites);
             await d.ref('public/battles/' + roomCode).update({
                 status: 'playing',
                 round: n,
