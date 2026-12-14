@@ -193,9 +193,11 @@
             }
           },
           "extraTimeRequests": {
-            "$uid": {
-              ".write": "auth != null && auth.uid == $uid && !data.exists() && root.child('public').child('battles').child($roomCode).child('status').val() == 'playing' && root.child('public').child('battles').child($roomCode).child('answersClosed').val() != true && root.child('public').child('battles').child($roomCode).child('players').child($uid).exists()",
-              ".validate": "newData.isNumber() && newData.val() == root.child('public').child('battles').child($roomCode).child('round').val()"
+            "$round": {
+              "$uid": {
+                ".write": "auth != null && auth.uid == $uid && !data.exists() && root.child('public').child('battles').child($roomCode).child('status').val() == 'playing' && root.child('public').child('battles').child($roomCode).child('answersClosed').val() != true && root.child('public').child('battles').child($roomCode).child('players').child($uid).exists()",
+                ".validate": "newData.isNumber() && newData.val() == root.child('public').child('battles').child($roomCode).child('round').val()"
+              }
             }
           }
         }
