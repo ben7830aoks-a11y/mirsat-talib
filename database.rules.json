@@ -222,9 +222,9 @@
     "studentSubmissions": {
       "$studentUid": {
         ".read": "auth != null && (auth.uid == $studentUid || root.child('teachers').child(auth.uid).exists() || root.child('users').child(auth.uid).child('role').val() == 'teacher')",
-        ".write": "auth != null && (auth.uid == $studentUid || root.child('teachers').child(auth.uid).exists() || root.child('users').child(auth.uid).child('role').val() == 'teacher')",
         "$subId": {
-          ".validate": "newData.hasChildren(['exerciseId', 'studentId', 'status'])"
+          ".validate": "newData.hasChildren(['exerciseId', 'studentId', 'status'])",
+          ".write": "auth != null && (root.child('teachers').child(auth.uid).exists() || root.child('users').child(auth.uid).child('role').val() == 'teacher' || (!data.exists() && auth.uid == $studentUid && newData.child('studentUid').val() == auth.uid && !newData.hasChild('score') && !newData.hasChild('grade')))"
         }
       }
     },
