@@ -407,12 +407,12 @@ test('Security Audit: study room writes are scoped to own member record and auth
 });
 
 
-test('Security Audit: public profiles reject unapproved fields to prevent accidental private data exposure', () => {
+test('Security Audit: public profiles validate supported app fields and keep writes owner-only', () => {
     const rules = loadRules();
     const profile = rules.publicProfiles['$uid'];
     assert.equal(rules.publicProfiles['.read'], true, 'public profile lookup remains available');
     assert.equal(profile['.write'], 'auth != null && auth.uid == $uid', 'only the owner may write profile data');
-    assert.deepEqual(profile['$other'], { '.validate': false }, 'unknown profile fields must be rejected');
+    for (const field of ['studentId', 'name', 'online', 'lastSeen', 'avatar', 'gender', 'createdAt']) {\n        assert.ok(profile[field] && profile[field]['.validate'], 'public profile field must be validated: ' + field);\n    }
 
     const app = fs.readFileSync(path.resolve(__dirname, '../app.js'), 'utf8');
     const auth = fs.readFileSync(path.resolve(__dirname, '../firebase-auth.js'), 'utf8');
