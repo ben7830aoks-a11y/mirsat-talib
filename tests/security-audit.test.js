@@ -254,14 +254,14 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
 
     const nonHostBattleScore = await fetch(`${baseUrl}/api/battle/process-round`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${bobToken}` },
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-bob-123456789012' },
         body: JSON.stringify({ roomCode: 'ROOMSECURE', round: 1 })
     });
     assert.equal(nonHostBattleScore.status, 403);
 
     const hostBattleScore = await fetch(`${baseUrl}/api/battle/process-round`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${aliceToken}` },
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-alice-1234567890' },
         body: JSON.stringify({ roomCode: 'ROOMSECURE', round: 1 })
     });
     assert.equal(hostBattleScore.status, 200);
@@ -274,7 +274,7 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     const scoreAfterFirstRun = battleState['public/battles/ROOMSECURE'].players.uid_alice.score;
     const repeatBattleScore = await fetch(`${baseUrl}/api/battle/process-round`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${aliceToken}` },
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-alice-1234567890' },
         body: JSON.stringify({ roomCode: 'ROOMSECURE', round: 1 })
     });
     assert.equal(repeatBattleScore.status, 200);
@@ -313,7 +313,7 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
 
     const aliceUpload = await fetch(`${baseUrl}/api/images`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${aliceToken}` },
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-alice-1234567890' },
         body: JSON.stringify({ mime: 'image/png', dataBase64: png1x1, scope: 'notes' })
     });
     assert.equal(aliceUpload.status, 200);
@@ -325,37 +325,37 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     assert.equal(unauthGetImg.status, 401);
 
     const bobGetPrivateImg = await fetch(`${baseUrl}/api/images/${uploadedImg.id}`, {
-        headers: { 'Authorization': `Bearer ${bobToken}` }
+        headers: { 'Authorization': 'Bearer valid-token-bob-123456789012' }
     });
     assert.equal(bobGetPrivateImg.status, 403);
 
     const aliceGetImg = await fetch(`${baseUrl}/api/images/${uploadedImg.id}`, {
-        headers: { 'Authorization': `Bearer ${aliceToken}` }
+        headers: { 'Authorization': 'Bearer valid-token-alice-1234567890' }
     });
     assert.equal(aliceGetImg.status, 200);
     assert.equal(aliceGetImg.headers.get('cache-control'), 'private, no-store');
 
     const bobDelImg = await fetch(`${baseUrl}/api/images/${uploadedImg.id}`, {
         method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${bobToken}` }
+        headers: { 'Authorization': 'Bearer valid-token-bob-123456789012' }
     });
     assert.equal(bobDelImg.status, 403);
 
     const aliceDelImg = await fetch(`${baseUrl}/api/images/${uploadedImg.id}`, {
         method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${aliceToken}` }
+        headers: { 'Authorization': 'Bearer valid-token-alice-1234567890' }
     });
     assert.equal(aliceDelImg.status, 200);
 
     const aliceGetAfterDel = await fetch(`${baseUrl}/api/images/${uploadedImg.id}`, {
-        headers: { 'Authorization': `Bearer ${aliceToken}` }
+        headers: { 'Authorization': 'Bearer valid-token-alice-1234567890' }
     });
     assert.equal(aliceGetAfterDel.status, 404);
 
     // Voice note auth + Cache-Control check
     const voiceUp = await fetch(`${baseUrl}/api/voice-notes`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${aliceToken}` },
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-alice-1234567890' },
         body: JSON.stringify({ mime: 'audio/webm', dataBase64: Buffer.from('mock-voice-data').toString('base64'), durationSec: 3 })
     });
     assert.equal(voiceUp.status, 200);
@@ -366,7 +366,7 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     assert.equal(unauthVoiceGet.status, 401);
 
     const authVoiceGet = await fetch(`${baseUrl}/api/voice-notes/${voiceJson.id}`, {
-        headers: { 'Authorization': `Bearer ${aliceToken}` }
+        headers: { 'Authorization': 'Bearer valid-token-alice-1234567890' }
     });
     assert.equal(authVoiceGet.status, 200);
     assert.equal(authVoiceGet.headers.get('cache-control'), 'private, no-store');
