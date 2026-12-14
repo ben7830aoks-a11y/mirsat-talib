@@ -103,12 +103,16 @@ try {
   await assertFails(update(ref(player, 'public/battles/ROOM01/players/player-1'), { processedRound: 1 }), 'players must not forge processed-round state');
   await assertFails(update(ref(player, 'public/battles/ROOM01/players/player-1'), { team: 'A' }), 'players must not switch teams after a match starts');
   await assertFails(update(ref(player, 'public/battles/ROOM01/players/player-1'), { name: 'Changed during game' }), 'players cannot mutate their room profile while a match is active');
-  await assertSucceeds(update(ref(host, 'public/battles/ROOM01/players/player-1'), {
+  await assertFails(update(ref(host, 'public/battles/ROOM01/players/player-1'), {
     score: 12,
     streak: 1,
     maxStreak: 1,
     processedRound: 1
-  }), 'the room host must be able to apply a verified result');
+  }), 'even the room host must not write trusted scores from a client');
+  await assertSucceeds(update(ref(host, 'public/battles/ROOM01/players/player-1'), {
+    score: 0, streak: 0, maxStreak: 0, processedRound: 0, eliminated: false
+  }), 'the host may reset match statistics while the room is not playing');
+  await assertFails(update(ref(host, 'public/battles/ROOM01'), { players: { 'player-1': { name: 'Player', score: 999, team: 'B', processedRound: 99 } } }), 'host cannot bypass score protection through a parent room update');
 
   await assertSucceeds(get(ref(host, 'battleAnswers/ROOM01/1')), 'the host may read all private answers for the active round');
   await assertFails(get(ref(player, 'battleAnswers/ROOM01/1')), 'players must not read the whole private answer collection');
