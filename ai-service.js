@@ -119,7 +119,7 @@
         const status = Number(err.status) || 0;
 
         if (err.name === 'AbortError' || /timeout|aborted/i.test(msg)) {
-            return 'استغرق نموذج NVIDIA Nemotron وقتاً أطول من المعتاد (انتهت مهلة الانتظار). يرجى إعادة المحاولة.';
+            return 'استغرق نموذج الذكاء الاصطناعي وقتاً أطول من المعتاد (انتهت مهلة الانتظار). يرجى إعادة المحاولة.';
         }
         if (status === 413 || code === 'PAYLOAD_TOO_LARGE') {
             return 'حجم البيانات أو الصورة المرسلة كبير جداً على الخادم (413). يرجى تقليل الحجم والمحاولة مجدداً.';
@@ -131,28 +131,70 @@
         ) {
             return 'محرك الذكاء الاصطناعي غير مفعّل حالياً على الخادم. يرجى إضافة مفتاح NVIDIA_API_KEY أو GEMINI_API_KEY في إعدادات البيئة (Secrets).';
         }
-        if (status === 401 || status === 403 || code === 'INVALID_API_KEY' || /401|403|unauthorized|forbidden|API_KEY_INVALID|Invalid API key/i.test(msg)) {
-            return 'مفتاح NVIDIA API غير صالح أو غير معتمد. يرجى التحقق من مفتاح VITE_NVIDIA_API_KEY في الإعدادات.';
+        if (code === 'INVALID_API_KEY' || /API_KEY_INVALID|Invalid API key|مفتاح NVIDIA API غير صالح/i.test(msg)) {
+            return 'مفتاح مزود الذكاء الاصطناعي على الخادم غير صالح أو غير معتمد. يرجى التحقق من إعدادات البيئة في الخادم.';
+        }
+        if (
+            status === 401 ||
+            code === 'UNAUTHORIZED' ||
+            code === 'UNAUTHENTICATED' ||
+            code === 'INVALID_AUTH_TOKEN' ||
+            code === 'TOKEN_EXPIRED' ||
+            /401|unauthorized|unauthenticated/i.test(msg)
+        ) {
+            return 'تعذر التحقق من جلسة الدخول (401). يرجى تسجيل الدخول أو تحديث الصفحة ثم المحاولة مجدداً.';
+        }
+        if (status === 403 || code === 'FORBIDDEN_ORIGIN' || /403|forbidden/i.test(msg)) {
+            return 'تم رفض الطلب من نطاق الموقع الحالي (403). تأكد من اعتماد نطاق الموقع في إعدادات ALLOWED_ORIGIN / ALLOWED_ORIGINS للخادم.';
         }
         if (status === 429 || /429|rate limit|quota/i.test(msg)) {
-            return 'تم تجاوز حد الاستخدام المؤقت لنموذج NVIDIA Nemotron. يرجى الانتظار بضع ثوانٍ ثم المحاولة.';
+            return 'تم تجاوز حد الاستخدام المؤقت لخدمة الذكاء الاصطناعي. يرجى الانتظار بضع ثوانٍ ثم المحاولة.';
         }
         if (status === 502 || status === 504) {
             return msg && !msg.startsWith('HTTP ')
                 ? msg
                 : 'تعذر الحصول على رد صالح من خادم الذكاء الاصطناعي (' + status + '). يرجى المحاولة بعد قليل.';
         }
+        if (err instanceof TypeError || /Failed to fetch|NetworkError|Load failed|CORS/i.test(msg)) {
+            return 'تعذر الاتصال بخدمة الذكاء الاصطناعي (قد يكون السبب انقطاع الشبكة أو رفض CORS على خادم الـ AI Proxy). تحقق من الاتصال وإعدادات Access-Control-Allow-Headers في الـ Worker ثم أعد المحاولة.';
+        }
         if (fallbackAttempted) {
             return 'تعذر إتمام الطلب عبر محرك NVIDIA Nemotron 3 Ultra والمزود الاحتياطي: ' + msg;
         }
-        return msg.startsWith('HTTP') || msg.includes('Failed to fetch')
-            ? 'تعذر الاتصال بخدمة الذكاء الاصطناعي. تأكد من اتصال الإنترنت وحاول مجدداً.'
+        return msg.startsWith('HTTP')
+            ? 'تعذر الاتصال بخدمة الذكاء الاصطناعي (' + msg + '). حاول مجدداً.'
             : msg;
+    }
+
+    async function buildAiAuthHeaders(forceRefresh = false) {
+        let headers = { 'Content-Type': 'application/json' };
+        if (typeof window !== 'undefined' && typeof window.getAuthHeaders === 'function') {
+            headers = await window.getAuthHeaders(headers, Boolean(forceRefresh));
+        } else if (typeof window !== 'undefined' && typeof window.getFirebaseIdToken === 'function') {
+            const tok = await window.getFirebaseIdToken(Boolean(forceRefresh));
+            if (tok) headers['Authorization'] = 'Bearer ' + tok;
+        }
+        return headers;
+    }
+
+    async function postToAiProxy(payload, headers, signal, timeoutMs) {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+            return await fetch(PROXY_URL, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify(payload),
+                signal: signal || controller.signal
+            });
+        } finally {
+            clearTimeout(timeoutId);
+        }
     }
 
     /**
      * Main unified AI execution method with task profiles, Arabic prompts,
-     * timeout handling, and automatic secondary fallback.
+     * timeout handling, 401 token-refresh retry, and clear diagnostics.
      */
     async function ask(prompt, options = {}) {
         const textPrompt = String(prompt || '').trim();
@@ -176,32 +218,17 @@
             payload.images = options.images.slice(0, 4);
         }
 
-        let headers = { 'Content-Type': 'application/json' };
-        if (typeof window !== 'undefined' && typeof window.getAuthHeaders === 'function') {
-            headers = await window.getAuthHeaders(headers);
-        } else if (typeof window !== 'undefined' && typeof window.getFirebaseIdToken === 'function') {
-            const tok = await window.getFirebaseIdToken();
-            if (tok) headers['Authorization'] = 'Bearer ' + tok;
-        }
-
+        const headers = await buildAiAuthHeaders(false);
         const timeoutMs = Number(options.timeoutMs) || 35000;
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
         try {
-            const res = await fetch(PROXY_URL, {
-                method: 'POST',
-                headers,
-                body: JSON.stringify(payload),
-                signal: options.signal || controller.signal
-            });
-            clearTimeout(timeoutId);
+            let res = await postToAiProxy(payload, headers, options.signal, timeoutMs);
 
-            const contentType = res.headers && typeof res.headers.get === 'function'
+            const contentType = () => (res.headers && typeof res.headers.get === 'function'
                 ? String(res.headers.get('content-type') || '').toLowerCase()
-                : 'application/json';
+                : 'application/json');
 
-            const rawText = await res.text().catch(() => '');
+            let rawText = await res.text().catch(() => '');
             let data = null;
             if (rawText) {
                 try {
@@ -210,6 +237,24 @@
                     data = null;
                 }
             }
+
+            // If Firebase auth token was stale/expired (not an upstream API key error), force-refresh once and retry.
+            if (res.status === 401 && (!data || data.code !== 'INVALID_API_KEY')) {
+                const refreshedHeaders = await buildAiAuthHeaders(true);
+                if (refreshedHeaders['Authorization']) {
+                    res = await postToAiProxy(payload, refreshedHeaders, options.signal, timeoutMs);
+                    rawText = await res.text().catch(() => '');
+                    data = null;
+                    if (rawText) {
+                        try {
+                            data = JSON.parse(rawText);
+                        } catch (_) {
+                            data = null;
+                        }
+                    }
+                }
+            }
+
             if (!res.ok) {
                 const errObj = new Error((data && data.error) || ('HTTP ' + res.status));
                 errObj.status = res.status;
@@ -218,7 +263,7 @@
                 throw errObj;
             }
 
-            if (!data || typeof data !== 'object' || (!contentType.includes('application/json') && !data.text)) {
+            if (!data || typeof data !== 'object' || (!contentType().includes('application/json') && !data.text)) {
                 throw new Error('تعذر الاتصال بخدمة الذكاء الاصطناعي (استجابة غير صالحة من الخادم).');
             }
 
@@ -235,12 +280,18 @@
 
             return outputText;
         } catch (err) {
-            clearTimeout(timeoutId);
             const userFriendly = formatArabicError(err);
-            console.warn('[AiService.ask]', err && err.message ? err.message : err);
+            const errCode = (err && err.code) || '';
+            const errStatus = (err && err.status) || 0;
+            console.warn('[AiService.ask]', {
+                message: err && err.message ? err.message : String(err || ''),
+                status: errStatus,
+                code: errCode,
+                proxyUrl: PROXY_URL
+            });
             const enrichedErr = new Error(userFriendly);
-            enrichedErr.code = (err && err.code) || '';
-            enrichedErr.status = (err && err.status) || 0;
+            enrichedErr.code = errCode;
+            enrichedErr.status = errStatus;
             enrichedErr.originalError = err;
             throw enrichedErr;
         }

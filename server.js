@@ -6,48 +6,56 @@ const express = require('express');
 const path = require('path');
 const { WebSocketServer, WebSocket } = require('ws');
 const { GoogleGenAI } = require('@google/genai');
-const admin = require('firebase-admin');
+const { initializeApp, getApp, getApps, applicationDefault, cert } = require('firebase-admin/app');
+const { getAuth } = require('firebase-admin/auth');
+const { getDatabase } = require('firebase-admin/database');
 
 const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'smart-student-platform-f6eaf';
 const FIREBASE_DATABASE_URL = (process.env.FIREBASE_DATABASE_URL || 'https://smart-student-platform-f6eaf-default-rtdb.firebaseio.com').replace(/\/+$/, '');
 
+let firebaseAdminApp = null;
 let hasAdminDatabase = false;
 function initFirebaseAdmin() {
-  if (admin.apps && admin.apps.length > 0) return admin.app();
+  const existingApps = getApps();
+  if (existingApps.length > 0) {
+    firebaseAdminApp = getApp();
+    return firebaseAdminApp;
+  }
   const rawCred = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
   if (rawCred && rawCred.trim()) {
     try {
       const parsed = rawCred.trim().startsWith('{')
         ? JSON.parse(rawCred)
         : JSON.parse(fs.readFileSync(rawCred.trim(), 'utf8'));
-      const app = admin.initializeApp({
-        credential: admin.credential.cert(parsed),
+      firebaseAdminApp = initializeApp({
+        credential: cert(parsed),
         projectId: parsed.project_id || FIREBASE_PROJECT_ID,
         databaseURL: FIREBASE_DATABASE_URL
       });
       hasAdminDatabase = true;
-      return app;
+      return firebaseAdminApp;
     } catch (err) {
       console.error('[firebase-admin] Failed to parse FIREBASE_SERVICE_ACCOUNT_JSON:', err && err.message ? err.message : err);
     }
   }
   if (process.env.GOOGLE_APPLICATION_CREDENTIALS && fs.existsSync(process.env.GOOGLE_APPLICATION_CREDENTIALS)) {
     try {
-      const app = admin.initializeApp({
-        credential: admin.credential.applicationDefault(),
+      firebaseAdminApp = initializeApp({
+        credential: applicationDefault(),
         projectId: FIREBASE_PROJECT_ID,
         databaseURL: FIREBASE_DATABASE_URL
       });
       hasAdminDatabase = true;
-      return app;
+      return firebaseAdminApp;
     } catch (err) {
       console.error('[firebase-admin] Failed applicationDefault init:', err && err.message ? err.message : err);
     }
   }
-  return admin.initializeApp({
+  firebaseAdminApp = initializeApp({
     projectId: FIREBASE_PROJECT_ID,
     databaseURL: FIREBASE_DATABASE_URL
   });
+  return firebaseAdminApp;
 }
 initFirebaseAdmin();
 
@@ -67,7 +75,7 @@ async function verifyFirebaseIdToken(rawToken) {
     if (process.env.NODE_ENV === 'test' && typeof customTokenVerifier === 'function') {
       decoded = await customTokenVerifier(token);
     } else {
-      decoded = await admin.auth().verifyIdToken(token);
+      decoded = await getAuth(firebaseAdminApp || initFirebaseAdmin()).verifyIdToken(token);
     }
     if (!decoded || !decoded.uid) {
       throw new Error('Token missing uid');
@@ -105,7 +113,7 @@ async function fetchRtdbJson(rtdbPath, idToken) {
 
   if (hasAdminDatabase) {
     try {
-      const snap = await admin.database().ref(cleanPath).get();
+      const snap = await getDatabase(firebaseAdminApp || initFirebaseAdmin()).ref(cleanPath).get();
       return snap.exists() ? snap.val() : null;
     } catch (_) {
       return null;
@@ -277,7 +285,7 @@ async function requireFirebaseAuth(req, res, next) {
 let customBattleDatabase = null;
 function getBattleDatabase() {
   if (process.env.NODE_ENV === 'test' && customBattleDatabase) return customBattleDatabase;
-  return hasAdminDatabase ? admin.database() : null;
+  return hasAdminDatabase ? getDatabase(firebaseAdminApp || initFirebaseAdmin()) : null;
 }
 
 function getBattleStreakMultiplier(streak) {
@@ -1313,11 +1321,16 @@ function isAllowedImageOrigin(originHeader) {
 
 function applyImageCors(req, res, next) {
   const origin = req.headers.origin;
-  if (origin && isAllowedImageOrigin(origin)) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  if (origin) {
+    if (isAllowedImageOrigin(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin, Access-Control-Request-Headers');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, authorization');
+      res.setHeader('Access-Control-Max-Age', '86400');
+    } else {
+      res.setHeader('Vary', 'Origin');
+    }
   }
   if (req.method === 'OPTIONS') {
     return res.status(204).end();

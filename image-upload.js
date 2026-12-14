@@ -31,6 +31,23 @@
     const authorizedBlobCache = new Map();
     const MAX_AUTHORIZED_BLOB_CACHE = 120;
     let backendCapsPromise = null;
+    let lastMediaAuthWarnAt = 0;
+
+    function clearMediaCaches() {
+        mediaAvailabilityCache.clear();
+        for (const [, blobUrl] of authorizedBlobCache.entries()) {
+            if (blobUrl) {
+                try { URL.revokeObjectURL(blobUrl); } catch (_) {}
+            }
+        }
+        authorizedBlobCache.clear();
+    }
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('ssp:auth-changed', () => {
+            clearMediaCaches();
+        });
+    }
 
     async function buildAuthHeaders(extraHeaders = {}, forceRefresh = false) {
         const headers = Object.assign({}, extraHeaders || {});
@@ -43,12 +60,37 @@
                 if (tok) headers['Authorization'] = 'Bearer ' + tok;
                 return headers;
             }
-            if (typeof firebase !== 'undefined' && firebase.auth && firebase.auth().currentUser) {
-                const tok = await firebase.auth().currentUser.getIdToken(Boolean(forceRefresh));
-                if (tok) headers['Authorization'] = 'Bearer ' + tok;
+            if (typeof firebase !== 'undefined' && firebase.auth) {
+                const auth = firebase.auth();
+                if (!auth.currentUser && typeof auth.authStateReady === 'function') {
+                    await Promise.race([auth.authStateReady(), new Promise((r) => setTimeout(r, 2000))]).catch(() => {});
+                }
+                if (auth.currentUser) {
+                    const tok = await auth.currentUser.getIdToken(Boolean(forceRefresh));
+                    if (tok) headers['Authorization'] = 'Bearer ' + tok;
+                }
             }
         } catch (_) {}
         return headers;
+    }
+
+    async function fetchWithAuthRetry(url, buildInit, extraHeaders = {}, options = {}) {
+        const requireAuthToken = Boolean(options.requireAuthToken);
+        let headers = await buildAuthHeaders(extraHeaders, false);
+        if (requireAuthToken && !headers['Authorization']) {
+            headers = await buildAuthHeaders(extraHeaders, true);
+            if (!headers['Authorization']) {
+                return { unauthenticated: true, res: null };
+            }
+        }
+        let res = await fetch(url, buildInit(headers));
+        if (res.status === 401) {
+            const refreshedHeaders = await buildAuthHeaders(extraHeaders, true);
+            if (refreshedHeaders['Authorization']) {
+                res = await fetch(url, buildInit(refreshedHeaders));
+            }
+        }
+        return { unauthenticated: false, res };
     }
 
     function isProtectedApiMediaUrl(url) {
@@ -71,11 +113,14 @@
             return authorizedBlobCache.get(clean);
         }
 
-        let headers = await buildAuthHeaders({});
-        let res = await fetch(clean, { method: 'GET', headers });
-        if (res.status === 401) {
-            headers = await buildAuthHeaders({}, true);
-            res = await fetch(clean, { method: 'GET', headers });
+        const { unauthenticated, res } = await fetchWithAuthRetry(
+            clean,
+            (headers) => ({ method: 'GET', headers }),
+            {},
+            { requireAuthToken: true }
+        );
+        if (unauthenticated || !res) {
+            throw new Error('Authentication required');
         }
         if (!res.ok) {
             throw new Error('HTTP ' + res.status);
@@ -256,20 +301,24 @@
             throw new Error('اربط رابط خادم رفع الصور من إعدادات الربط لاستخدام الرفع الفوري على هذه الاستضافة');
         }
         const cleanBase64 = String(dataBase64 || '').replace(/^data:[^;]+;base64,/, '').trim();
-        const headers = await buildAuthHeaders({ 'Content-Type': 'application/json' });
-        const res = await fetch(apiUrl('/api/images'), {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({
-                mime: String(mime || 'image/jpeg').toLowerCase(),
-                dataBase64: cleanBase64,
-                scope: String(options.scope || 'general').slice(0, 32),
-                name: String(options.name || '').slice(0, 80)
-            })
+        const payload = JSON.stringify({
+            mime: String(mime || 'image/jpeg').toLowerCase(),
+            dataBase64: cleanBase64,
+            scope: String(options.scope || 'general').slice(0, 32),
+            name: String(options.name || '').slice(0, 80)
         });
+        const { unauthenticated, res } = await fetchWithAuthRetry(
+            apiUrl('/api/images'),
+            (headers) => ({ method: 'POST', headers, body: payload }),
+            { 'Content-Type': 'application/json' },
+            { requireAuthToken: true }
+        );
+        if (unauthenticated || !res) {
+            throw new Error('يرجى تسجيل الدخول لإتمام رفع الصورة إلى الخادم');
+        }
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.id) {
-            throw new Error(data.error || 'تعذر رفع الصورة إلى الخادم');
+            throw new Error(data.error || (res.status === 401 ? 'انتهت جلسة الدخول. يرجى تسجيل الدخول والمحاولة مجدداً' : 'تعذر رفع الصورة إلى الخادم'));
         }
         const relUrl = data.url || ('/api/images/' + data.id);
         return {
@@ -442,13 +491,14 @@
         }
 
         try {
-            const headers = await buildAuthHeaders({ 'Content-Type': 'application/json' });
-            const res = await fetch(apiUrl('/api/media/exists'), {
-                method: 'POST',
-                headers,
-                body: JSON.stringify({ ids: toQuery.slice(0, 60) })
-            });
-            if (res.ok) {
+            const payload = JSON.stringify({ ids: toQuery.slice(0, 60) });
+            const { unauthenticated, res } = await fetchWithAuthRetry(
+                apiUrl('/api/media/exists'),
+                (headers) => ({ method: 'POST', headers, body: payload }),
+                { 'Content-Type': 'application/json' },
+                { requireAuthToken: true }
+            );
+            if (!unauthenticated && res && res.ok) {
                 const data = await res.json().catch(() => ({}));
                 const avail = (data && data.available) || {};
                 toQuery.forEach((id) => {
@@ -457,6 +507,10 @@
                     result[id] = exists;
                 });
                 return result;
+            }
+            if ((unauthenticated || (res && res.status === 401)) && Date.now() - lastMediaAuthWarnAt > 15000) {
+                lastMediaAuthWarnAt = Date.now();
+                console.warn('[image-upload] Skipping protected media probe without valid Firebase auth token.');
             }
         } catch (_) {}
 
@@ -560,15 +614,18 @@
             ? rawMime
             : 'video/webm';
         const scope = encodeURIComponent(String(options.scope || 'projects').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'projects');
-        const headers = await buildAuthHeaders({ 'Content-Type': mime });
-        const res = await fetch(apiUrl('/api/videos?scope=' + scope), {
-            method: 'POST',
-            headers,
-            body: blob
-        });
+        const { unauthenticated, res } = await fetchWithAuthRetry(
+            apiUrl('/api/videos?scope=' + scope),
+            (headers) => ({ method: 'POST', headers, body: blob }),
+            { 'Content-Type': mime },
+            { requireAuthToken: true }
+        );
+        if (unauthenticated || !res) {
+            throw new Error('يرجى تسجيل الدخول لإتمام رفع الفيديو إلى الخادم');
+        }
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.id) {
-            throw new Error(data.error || 'تعذر رفع الفيديو إلى الخادم');
+            throw new Error(data.error || (res.status === 401 ? 'انتهت جلسة الدخول. يرجى تسجيل الدخول والمحاولة مجدداً' : 'تعذر رفع الفيديو إلى الخادم'));
         }
         const relUrl = data.url || ('/api/videos/' + data.id);
         mediaAvailabilityCache.set(data.id, true);
@@ -583,7 +640,7 @@
         };
     }
 
-    window.ImageServer = {
+    const imageServerApi = {
         getBackendUrl,
         getConfiguredBackendUrl,
         setBackendUrl,
@@ -606,6 +663,13 @@
         uploadBase64,
         uploadFile,
         uploadVideoBlob,
-        checkHealth
+        checkHealth,
+        clearMediaCaches
     };
+    if (typeof window !== 'undefined') {
+        window.ImageServer = imageServerApi;
+    }
+    if (typeof module === 'object' && module.exports) {
+        module.exports = imageServerApi;
+    }
 })();

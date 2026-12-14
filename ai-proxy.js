@@ -132,28 +132,72 @@ function jsonResponse(data, status, corsHeaders) {
     });
 }
 
+const DEFAULT_ALLOWED_ORIGINS = ['https://ben7830aoks-a11y.github.io'];
+const SAFE_CORS_REQUEST_HEADERS = new Set(['content-type', 'authorization']);
+
+function normalizeOrigin(raw) {
+    return String(raw || '').trim().replace(/\/+$/, '');
+}
+
+function isLocalDevOrigin(origin) {
+    if (!origin) return false;
+    try {
+        const u = new URL(origin);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+        const h = u.hostname.toLowerCase();
+        return h === 'localhost' || h === '127.0.0.1';
+    } catch (_) {
+        return false;
+    }
+}
+
+function buildCorsContext(request, env) {
+    const origin = normalizeOrigin(request.headers.get('Origin') || '');
+    const rawAllowed = (env && (env.ALLOWED_ORIGINS || env.ALLOWED_ORIGIN)) || '';
+    const configuredList = String(rawAllowed)
+        .split(',')
+        .map(normalizeOrigin)
+        .filter(Boolean);
+    const allowedSet = new Set([...DEFAULT_ALLOWED_ORIGINS, ...configuredList]);
+    const isOriginAllowed = Boolean(origin && (allowedSet.has(origin) || isLocalDevOrigin(origin)));
+
+    const requestedHeaders = String(request.headers.get('Access-Control-Request-Headers') || '')
+        .split(',')
+        .map((h) => h.trim())
+        .filter((h) => SAFE_CORS_REQUEST_HEADERS.has(h.toLowerCase()));
+    const allowHeaders = Array.from(new Set([
+        'Content-Type',
+        'Authorization',
+        'authorization',
+        ...requestedHeaders
+    ])).join(', ');
+
+    const corsHeaders = {
+        'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        'Access-Control-Allow-Headers': allowHeaders,
+        'Access-Control-Max-Age': '86400',
+        'Vary': 'Origin, Access-Control-Request-Headers'
+    };
+    if (isOriginAllowed && origin) {
+        corsHeaders['Access-Control-Allow-Origin'] = origin;
+    }
+    return { origin, isOriginAllowed, corsHeaders };
+}
+
 export default {
     async fetch(request, env) {
-        const origin = request.headers.get('Origin') || '';
-        const allowedList = String(env.ALLOWED_ORIGIN || '')
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean);
-        const isOriginAllowed = !allowedList.length || allowedList.includes(origin);
-        const corsHeaders = {
-            'Access-Control-Allow-Origin': isOriginAllowed && origin ? origin : (allowedList[0] || ''),
-            'Access-Control-Allow-Methods': 'POST, OPTIONS',
-            'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-            'Vary': 'Origin'
-        };
+        const { origin, isOriginAllowed, corsHeaders } = buildCorsContext(request, env || {});
 
         if (request.method === 'OPTIONS') {
+            if (origin && !isOriginAllowed) {
+                return new Response(null, { status: 204, headers: { 'Vary': 'Origin' } });
+            }
             return new Response(null, { status: 204, headers: corsHeaders });
         }
         if (request.method !== 'POST') {
             return jsonResponse({ ok: false, code: 'METHOD_NOT_ALLOWED', error: 'Method not allowed' }, 405, corsHeaders);
         }
-        if (allowedList.length > 0 && !allowedList.includes(origin)) {
+        if (!isOriginAllowed) {
             return jsonResponse({ ok: false, code: 'FORBIDDEN_ORIGIN', error: 'Origin not allowed' }, 403, corsHeaders);
         }
 

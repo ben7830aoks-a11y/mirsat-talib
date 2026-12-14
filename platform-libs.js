@@ -6,26 +6,32 @@
    ========================================================================== */
 (function () {
     const Platform = {};
-    window.Platform = Platform;
+    if (typeof window !== 'undefined') {
+        window.Platform = Platform;
+    }
 
     /* ---------- status ---------- */
     Platform.status = function () {
+        const w = typeof window !== 'undefined' ? window : {};
         return {
-            DOMPurify: typeof window.DOMPurify !== 'undefined',
-            MiniSearch: typeof window.MiniSearch !== 'undefined',
-            html2pdf: typeof window.html2pdf !== 'undefined',
-            docx: typeof window.docx !== 'undefined',
-            idb: typeof window.idb !== 'undefined',
-            imageCompression: typeof window.imageCompression !== 'undefined',
-            Zod: typeof window.Zod !== 'undefined',
-            marked: typeof window.marked !== 'undefined'
+            DOMPurify: typeof w.DOMPurify !== 'undefined',
+            MiniSearch: typeof w.MiniSearch !== 'undefined',
+            html2pdf: typeof w.html2pdf !== 'undefined',
+            docx: typeof w.docx !== 'undefined',
+            idb: typeof w.idb !== 'undefined',
+            imageCompression: typeof w.imageCompression !== 'undefined',
+            Zod: typeof w.Zod !== 'undefined',
+            marked: typeof w.marked !== 'undefined'
         };
     };
-    setTimeout(() => {
-        const s = Platform.status();
-        const missing = Object.keys(s).filter(k => !s[k]);
-        if (missing.length) console.warn('[platform-libs] libraries not loaded:', missing.join(', '));
-    }, 1500);
+    if (typeof window !== 'undefined') {
+        const statusTimer = setTimeout(() => {
+            const s = Platform.status();
+            const missing = Object.keys(s).filter(k => !s[k]);
+            if (missing.length) console.warn('[platform-libs] libraries not loaded:', missing.join(', '));
+        }, 1500);
+        if (statusTimer && typeof statusTimer.unref === 'function') statusTimer.unref();
+    }
 
     /* ---------- 1. Sanitizing HTML (security) ---------- */
     // Fallback cleaner used only if DOMPurify is unavailable.
@@ -231,12 +237,42 @@
         }
         const headers = Object.assign({}, extra || {});
         try {
-            if (typeof firebase !== 'undefined' && firebase.auth && firebase.auth().currentUser) {
-                const tok = await firebase.auth().currentUser.getIdToken(Boolean(forceRefresh));
+            if (typeof window !== 'undefined' && typeof window.getFirebaseIdToken === 'function') {
+                const tok = await window.getFirebaseIdToken(forceRefresh);
                 if (tok) headers['Authorization'] = 'Bearer ' + tok;
+                return headers;
+            }
+            if (typeof firebase !== 'undefined' && firebase.auth) {
+                const auth = firebase.auth();
+                if (!auth.currentUser && typeof auth.authStateReady === 'function') {
+                    await Promise.race([auth.authStateReady(), new Promise((r) => setTimeout(r, 2000))]).catch(() => {});
+                }
+                if (auth.currentUser) {
+                    const tok = await auth.currentUser.getIdToken(Boolean(forceRefresh));
+                    if (tok) headers['Authorization'] = 'Bearer ' + tok;
+                }
             }
         } catch (_) {}
         return headers;
+    }
+
+    async function fetchWithAuthRetry(url, buildInit, extraHeaders = {}, options = {}) {
+        const requireAuthToken = Boolean(options.requireAuthToken);
+        let headers = await getAuthHeaders(extraHeaders, false);
+        if (requireAuthToken && !headers['Authorization']) {
+            headers = await getAuthHeaders(extraHeaders, true);
+            if (!headers['Authorization']) {
+                return { unauthenticated: true, res: null };
+            }
+        }
+        let res = await fetch(url, buildInit(headers));
+        if (res.status === 401) {
+            const refreshedHeaders = await getAuthHeaders(extraHeaders, true);
+            if (refreshedHeaders['Authorization']) {
+                res = await fetch(url, buildInit(refreshedHeaders));
+            }
+        }
+        return { unauthenticated: false, res };
     }
 
     Platform.askAi = async function (prompt, options = {}) {
@@ -252,26 +288,57 @@
         if (Array.isArray(options.history) && options.history.length) payload.history = options.history.slice(-12);
         if (Array.isArray(options.images) && options.images.length) payload.images = options.images.slice(0, 4);
 
-        const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
-        const res = await fetch(Platform.AI_PROXY_URL, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(payload)
-        });
+        const body = JSON.stringify(payload);
+        const { unauthenticated, res } = await fetchWithAuthRetry(
+            Platform.AI_PROXY_URL,
+            (headers) => ({ method: 'POST', headers, body }),
+            { 'Content-Type': 'application/json' },
+            { requireAuthToken: typeof firebase !== 'undefined' || (typeof window !== 'undefined' && typeof window.getAuthHeaders === 'function') }
+        );
+        if (unauthenticated || !res) {
+            const authErr = new Error('يرجى تسجيل الدخول أولاً لاستخدام المساعد الذكي.');
+            authErr.status = 401;
+            authErr.code = 'UNAUTHENTICATED';
+            throw authErr;
+        }
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || ('AI proxy error ' + res.status));
+        if (!res.ok) {
+            const msg = res.status === 401
+                ? (data.error || 'انتهت جلسة الدخول. يرجى تحديث الصفحة أو إعادة تسجيل الدخول.')
+                : (data.error || ('AI proxy error ' + res.status));
+            const err = new Error(msg);
+            err.status = res.status;
+            err.code = data.code || '';
+            throw err;
+        }
         return String(data.text || '');
     };
 
     Platform.transcribeAudio = async function (payload) {
-        const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
-        const res = await fetch(API_BASE + '/api/ai-transcribe', {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(payload || {})
-        });
+        const body = JSON.stringify(payload || {});
+        const hasAuthProvider = typeof firebase !== 'undefined' || (typeof window !== 'undefined' && (typeof window.getAuthHeaders === 'function' || typeof window.getFirebaseIdToken === 'function'));
+        const { unauthenticated, res } = await fetchWithAuthRetry(
+            API_BASE + '/api/ai-transcribe',
+            (headers) => ({ method: 'POST', headers, body }),
+            { 'Content-Type': 'application/json' },
+            { requireAuthToken: hasAuthProvider }
+        );
+        if (unauthenticated || !res) {
+            const err = new Error('يرجى تسجيل الدخول لاستخدام ميزة التفريغ الصوتي.');
+            err.status = 401;
+            err.code = 'UNAUTHENTICATED';
+            throw err;
+        }
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || ('Transcribe error ' + res.status));
+        if (!res.ok) {
+            const msg = res.status === 401
+                ? (data.error || 'انتهت جلسة الدخول أو تعذر التحقق منها (401). أعد تسجيل الدخول وحاول مجدداً.')
+                : (data.error || ('تعذر تفريغ الصوت (' + res.status + ')'));
+            const err = new Error(msg);
+            err.status = res.status;
+            err.code = data.code || '';
+            throw err;
+        }
         return String(data.text || '').trim();
     };
 
@@ -284,13 +351,15 @@
             activeTtsAudio = null;
         }
         try {
-            const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
-            const res = await fetch(API_BASE + '/api/ai-tts', {
-                method: 'POST',
-                headers,
-                body: JSON.stringify({ text: clean })
-            });
-            if (res.ok) {
+            const body = JSON.stringify({ text: clean });
+            const hasAuthProvider = typeof firebase !== 'undefined' || (typeof window !== 'undefined' && (typeof window.getAuthHeaders === 'function' || typeof window.getFirebaseIdToken === 'function'));
+            const { unauthenticated, res } = await fetchWithAuthRetry(
+                API_BASE + '/api/ai-tts',
+                (headers) => ({ method: 'POST', headers, body }),
+                { 'Content-Type': 'application/json' },
+                { requireAuthToken: hasAuthProvider }
+            );
+            if (!unauthenticated && res && res.ok) {
                 const data = await res.json();
                 if (data && data.dataBase64) {
                     const audio = new Audio('data:' + (data.mime || 'audio/wav') + ';base64,' + data.dataBase64);
@@ -309,16 +378,21 @@
     };
 
     /* ---------- 9b. Model hook used by the AI section (app.js askAiDirectEngine) ---------- */
-    window.callGeminiOrAiModel = async function callGeminiOrAiModel(prompt) {
-        return Platform.askAi(prompt); // throws if no proxy is configured; the engine then falls back
-    };
-
-    /* ---------- 10. Assistant entry point called by shell-bot.js ----------
-       Placeholder: defines the hook so shell-bot.js no longer warns. It does
-       nothing else until the assistant is connected to Platform.askAi. */
-    if (typeof window.initAiAssistant !== 'function') {
-        window.initAiAssistant = function initAiAssistant() {
-            console.info('[assistant] ready; AI proxy configured:', !!Platform.AI_PROXY_URL);
+    if (typeof window !== 'undefined') {
+        window.callGeminiOrAiModel = async function callGeminiOrAiModel(prompt) {
+            return Platform.askAi(prompt); // throws if no proxy is configured; the engine then falls back
         };
+
+        /* ---------- 10. Assistant entry point called by shell-bot.js ----------
+           Placeholder: defines the hook so shell-bot.js no longer warns. It does
+           nothing else until the assistant is connected to Platform.askAi. */
+        if (typeof window.initAiAssistant !== 'function') {
+            window.initAiAssistant = function initAiAssistant() {
+                console.info('[assistant] ready; AI proxy configured:', !!Platform.AI_PROXY_URL);
+            };
+        }
+    }
+    if (typeof module === 'object' && module.exports) {
+        module.exports = Platform;
     }
 })();

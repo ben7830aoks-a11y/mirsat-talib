@@ -189,22 +189,83 @@
     }
 
     // ---- identity & auth token helpers used across the app ----
+    let initialAuthResolved = false;
+    let resolveInitialAuth = null;
+    const initialAuthPromise = new Promise((resolve) => {
+        resolveInitialAuth = resolve;
+    });
+    let anonSignInPromise = null;
+    let anonAuthDisabled = false;
+
+    function markInitialAuthResolved() {
+        if (!initialAuthResolved) {
+            initialAuthResolved = true;
+            if (typeof resolveInitialAuth === 'function') {
+                resolveInitialAuth();
+                resolveInitialAuth = null;
+            }
+        }
+    }
+
+    async function waitForInitialAuthState() {
+        if (!ready()) return;
+        const auth = firebase.auth();
+        if (auth.currentUser) {
+            markInitialAuthResolved();
+            return;
+        }
+        if (initialAuthResolved) return;
+        if (typeof auth.authStateReady === 'function') {
+            try {
+                await Promise.race([
+                    auth.authStateReady(),
+                    new Promise((r) => setTimeout(r, 2500))
+                ]);
+                markInitialAuthResolved();
+                return;
+            } catch (_) {}
+        }
+        await Promise.race([
+            initialAuthPromise,
+            new Promise((r) => setTimeout(r, 2500))
+        ]);
+    }
+
+    async function ensureSignedInUser(auth) {
+        if (auth.currentUser) return auth.currentUser;
+        await waitForInitialAuthState();
+        if (auth.currentUser) return auth.currentUser;
+        if (anonAuthDisabled) return null;
+        if (!anonSignInPromise) {
+            anonSignInPromise = auth.signInAnonymously()
+                .then((cred) => (cred && cred.user ? cred.user : auth.currentUser))
+                .catch((err) => {
+                    const code = err && err.code ? String(err.code) : '';
+                    if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
+                        anonAuthDisabled = true;
+                    }
+                    return auth.currentUser || null;
+                })
+                .finally(() => {
+                    anonSignInPromise = null;
+                });
+        }
+        return anonSignInPromise;
+    }
+
     window.getCurrentUid = function getCurrentUid() {
         return (window.currentUser && window.currentUser.uid) ||
                (typeof firebase !== 'undefined' && firebase.auth && firebase.auth().currentUser ? firebase.auth().currentUser.uid : '');
     };
+
+    window.waitForFirebaseAuthReady = waitForInitialAuthState;
 
     window.getFirebaseIdToken = async function getFirebaseIdToken(forceRefresh = false) {
         if (!ready()) return '';
         const auth = firebase.auth();
         let user = auth.currentUser;
         if (!user) {
-            try {
-                const cred = await auth.signInAnonymously();
-                user = cred && cred.user ? cred.user : auth.currentUser;
-            } catch (_) {
-                user = auth.currentUser;
-            }
+            user = await ensureSignedInUser(auth);
         }
         if (!user || typeof user.getIdToken !== 'function') return '';
         try {
@@ -217,7 +278,7 @@
                 const refreshedUser = auth.currentUser || user;
                 return await refreshedUser.getIdToken(true);
             } catch (secondErr) {
-                console.error('[auth] Firebase ID token refresh failed:', secondErr && secondErr.code || secondErr);
+                console.warn('[auth] Firebase ID token refresh failed:', (secondErr && secondErr.code) || secondErr);
                 return '';
             }
         }
@@ -350,8 +411,9 @@
 
     if (ready()) {
         firebase.auth().onAuthStateChanged((user) => {
+            markInitialAuthResolved();
             if (!user) {
-                firebase.auth().signInAnonymously().catch(() => {});
+                ensureSignedInUser(firebase.auth()).catch(() => {});
             } else {
                 applySignedInUser(user);
             }

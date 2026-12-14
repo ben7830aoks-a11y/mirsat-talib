@@ -124,28 +124,73 @@ function jsonResponse(data, status, corsHeaders) {
     });
 }
 
+const DEFAULT_ALLOWED_ORIGINS = ['https://ben7830aoks-a11y.github.io'];
+const SAFE_CORS_REQUEST_HEADERS = new Set(['content-type', 'authorization']);
+
+function normalizeOrigin(raw) {
+    return String(raw || '').trim().replace(/\/+$/, '');
+}
+
+function isLocalDevOrigin(origin) {
+    if (!origin) return false;
+    try {
+        const u = new URL(origin);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+        const h = u.hostname.toLowerCase();
+        return h === 'localhost' || h === '127.0.0.1';
+    } catch (_) {
+        return false;
+    }
+}
+
+function buildCorsContext(request, env) {
+    const origin = normalizeOrigin(request.headers.get('Origin') || '');
+    const rawAllowed = (env && (env.ALLOWED_ORIGINS || env.ALLOWED_ORIGIN)) || '';
+    const configuredList = String(rawAllowed)
+        .split(',')
+        .map(normalizeOrigin)
+        .filter(Boolean);
+    const allowedSet = new Set([...DEFAULT_ALLOWED_ORIGINS, ...configuredList]);
+    const isOriginAllowed = Boolean(origin && (allowedSet.has(origin) || isLocalDevOrigin(origin)));
+
+    const requestedHeaders = String(request.headers.get('Access-Control-Request-Headers') || '')
+        .split(',')
+        .map((h) => h.trim())
+        .filter((h) => SAFE_CORS_REQUEST_HEADERS.has(h.toLowerCase()));
+    const allowHeaders = Array.from(new Set([
+        'Content-Type',
+        'Authorization',
+        'authorization',
+        ...requestedHeaders
+    ])).join(', ');
+
+    const corsHeaders = {
+        'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        'Access-Control-Allow-Headers': allowHeaders,
+        'Access-Control-Max-Age': '86400',
+        'Vary': 'Origin, Access-Control-Request-Headers'
+    };
+    if (isOriginAllowed && origin) {
+        corsHeaders['Access-Control-Allow-Origin'] = origin;
+    }
+    return { origin, isOriginAllowed, corsHeaders };
+}
+
 export default {
     async fetch(request, env) {
-        const origin = request.headers.get('Origin') || '';
-        const allowedList = String(env.ALLOWED_ORIGIN || '')
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean);
-        const isOriginAllowed = !allowedList.length || allowedList.includes(origin);
-        const corsHeaders = {
-            'Access-Control-Allow-Origin': isOriginAllowed && origin ? origin : (allowedList[0] || ''),
-            'Access-Control-Allow-Methods': 'POST, OPTIONS',
-            'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-            'Vary': 'Origin'
-        };
+        const safeEnv = env || {};
+        const { origin, isOriginAllowed, corsHeaders } = buildCorsContext(request, safeEnv);
 
         if (request.method === 'OPTIONS') {
+            if (origin && !isOriginAllowed) {
+                return new Response(null, { status: 204, headers: { 'Vary': 'Origin' } });
+            }
             return new Response(null, { status: 204, headers: corsHeaders });
         }
         if (request.method !== 'POST') {
             return jsonResponse({ ok: false, code: 'METHOD_NOT_ALLOWED', error: 'Method not allowed' }, 405, corsHeaders);
         }
-        if (allowedList.length > 0 && !allowedList.includes(origin)) {
+        if (!isOriginAllowed) {
             return jsonResponse({ ok: false, code: 'FORBIDDEN_ORIGIN', error: 'Origin not allowed' }, 403, corsHeaders);
         }
 
@@ -160,7 +205,7 @@ export default {
             }, 401, corsHeaders);
         }
 
-        const projectId = String(env.FIREBASE_PROJECT_ID || DEFAULT_PROJECT_ID).trim();
+        const projectId = String(safeEnv.FIREBASE_PROJECT_ID || DEFAULT_PROJECT_ID).trim();
         let authUser = null;
         try {
             authUser = await verifyFirebaseIdToken(idToken, projectId);
@@ -183,9 +228,22 @@ export default {
             }, 429, corsHeaders);
         }
 
+        const declaredLength = Number(request.headers.get('Content-Length') || 0);
+        const MAX_REQUEST_BYTES = 1_500_000;
+        if (declaredLength > MAX_REQUEST_BYTES) {
+            return jsonResponse({ ok: false, code: 'PAYLOAD_TOO_LARGE', error: 'Request body too large' }, 413, corsHeaders);
+        }
+
         let body;
         try {
-            body = await request.json();
+            const rawBody = await request.text();
+            if (new TextEncoder().encode(rawBody).byteLength > MAX_REQUEST_BYTES) {
+                return jsonResponse({ ok: false, code: 'PAYLOAD_TOO_LARGE', error: 'Request body too large' }, 413, corsHeaders);
+            }
+            body = JSON.parse(rawBody);
+            if (!body || typeof body !== 'object' || Array.isArray(body)) {
+                return jsonResponse({ ok: false, code: 'BAD_JSON', error: 'JSON object required' }, 400, corsHeaders);
+            }
         } catch (_) {
             return jsonResponse({ ok: false, code: 'BAD_JSON', error: 'Bad JSON' }, 400, corsHeaders);
         }
@@ -194,7 +252,7 @@ export default {
             return jsonResponse({ ok: false, code: 'EMPTY_PROMPT', error: 'Empty prompt' }, 400, corsHeaders);
         }
 
-        if (!env.GEMINI_API_KEY) {
+        if (!safeEnv.GEMINI_API_KEY) {
             return jsonResponse({ ok: false, code: 'MISSING_API_KEY', error: 'AI service not configured' }, 503, corsHeaders);
         }
 
@@ -224,20 +282,26 @@ export default {
         }
         contents.push({ role: 'user', parts });
 
-        const model = env.AI_MODEL || 'gemini-1.5-flash';
+        const model = safeEnv.AI_MODEL || 'gemini-1.5-flash';
         const reqPayload = { contents };
         if (body && typeof body.systemInstruction === 'string' && body.systemInstruction.trim()) {
             reqPayload.systemInstruction = { parts: [{ text: body.systemInstruction.slice(0, 3000) }] };
         }
 
-        const upstream = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`,
-            {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(reqPayload)
-            }
-        );
+        let upstream;
+        try {
+            upstream = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${safeEnv.GEMINI_API_KEY}`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(reqPayload),
+                    signal: AbortSignal.timeout(45_000)
+                }
+            );
+        } catch (_) {
+            return jsonResponse({ ok: false, code: 'UPSTREAM_UNAVAILABLE', error: 'AI service temporarily unavailable' }, 502, corsHeaders);
+        }
         if (!upstream.ok) {
             return jsonResponse({ ok: false, code: 'UPSTREAM_ERROR', error: 'Upstream AI error' }, 502, corsHeaders);
         }

@@ -311,3 +311,195 @@ test('Client battle, project, WS, DM call, presence, notes, and notification fix
     assert.match(inviteInbox, /async function deleteNotification/, 'invite-inbox must implement notification deletion');
     assert.match(inviteInbox, /deleteNotification,\s*\n\s*markConversationNotificationsRead/, 'BellNotifications must export deleteNotification');
 });
+
+test('Cloudflare Worker ai-proxy CORS preflight explicitly allows lowercase authorization and GitHub Pages origin', async () => {
+    const { pathToFileURL } = require('node:url');
+    for (const relWorker of ['../ai-proxy.js', '../ai-proxy-worker-reference.js']) {
+        const mod = await import(pathToFileURL(path.resolve(__dirname, relWorker)).href);
+        const worker = mod.default;
+
+        const preflightRes = await worker.fetch(new Request('https://ai-proxy.amine-student.workers.dev/', {
+            method: 'OPTIONS',
+            headers: {
+                Origin: 'https://ben7830aoks-a11y.github.io',
+                'Access-Control-Request-Method': 'POST',
+                'Access-Control-Request-Headers': 'authorization,content-type'
+            }
+        }), {});
+        assert.equal(preflightRes.status, 204);
+        assert.equal(preflightRes.headers.get('Access-Control-Allow-Origin'), 'https://ben7830aoks-a11y.github.io');
+        const allowHeaders = preflightRes.headers.get('Access-Control-Allow-Headers') || '';
+        assert.match(allowHeaders, /authorization/i);
+        assert.ok(allowHeaders.split(',').map((h) => h.trim()).includes('authorization'));
+        assert.ok(allowHeaders.split(',').map((h) => h.trim()).includes('Authorization'));
+        assert.equal(preflightRes.headers.get('Access-Control-Max-Age'), '86400');
+
+        const deniedPreflight = await worker.fetch(new Request('https://ai-proxy.amine-student.workers.dev/', {
+            method: 'OPTIONS',
+            headers: {
+                Origin: 'https://evil.example.com',
+                'Access-Control-Request-Method': 'POST',
+                'Access-Control-Request-Headers': 'authorization'
+            }
+        }), { ALLOWED_ORIGINS: 'https://ben7830aoks-a11y.github.io' });
+        assert.equal(deniedPreflight.status, 204);
+        assert.equal(deniedPreflight.headers.get('Access-Control-Allow-Origin'), null);
+    }
+});
+
+test('ImageServer.checkMediaAvailability and Platform.transcribeAudio retry 401 with fresh token and skip unauthenticated noise', async () => {
+    const origWindow = global.window;
+    const origFetch = global.fetch;
+    const origLocation = global.location;
+    try {
+        global.location = { hostname: 'ben7830aoks-a11y.github.io', protocol: 'https:' };
+        let tokenCalls = [];
+        let currentToken = 'stale-token';
+        global.window = {
+            getAuthHeaders: async (extra = {}, forceRefresh = false) => {
+                tokenCalls.push(forceRefresh);
+                if (forceRefresh) currentToken = 'fresh-token';
+                const headers = Object.assign({}, extra || {});
+                if (currentToken) headers.Authorization = 'Bearer ' + currentToken;
+                return headers;
+            },
+            addEventListener: () => {}
+        };
+
+        const ImageServer = require('../image-upload.js');
+        const Platform = require('../platform-libs.js');
+
+        const seenCalls = [];
+        global.fetch = async (url, init = {}) => {
+            seenCalls.push({ url, auth: init.headers && init.headers.Authorization });
+            if (url.endsWith('/api/images/health')) {
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({ ok: true, capabilities: { mediaCheck: true } })
+                };
+            }
+            if (url.endsWith('/api/media/exists')) {
+                if (init.headers.Authorization === 'Bearer stale-token') {
+                    return { ok: false, status: 401, json: async () => ({ code: 'TOKEN_EXPIRED' }) };
+                }
+                return { ok: true, status: 200, json: async () => ({ ok: true, available: { img_12345678: true } }) };
+            }
+            if (url.endsWith('/api/ai-transcribe')) {
+                if (init.headers.Authorization === 'Bearer stale-token') {
+                    return { ok: false, status: 401, json: async () => ({ code: 'TOKEN_EXPIRED' }) };
+                }
+                return { ok: true, status: 200, json: async () => ({ text: 'مرحباً بكم' }) };
+            }
+            throw new Error('Unexpected URL: ' + url);
+        };
+
+        const mediaMap = await ImageServer.checkMediaAvailability(['img_12345678']);
+        assert.equal(mediaMap.img_12345678, true);
+        assert.deepEqual(
+            seenCalls.filter((c) => c.url.endsWith('/api/media/exists')).map((c) => c.auth),
+            ['Bearer stale-token', 'Bearer fresh-token']
+        );
+
+        currentToken = 'stale-token';
+        const transcript = await Platform.transcribeAudio({ mime: 'audio/webm', dataBase64: 'AAAA' });
+        assert.equal(transcript, 'مرحباً بكم');
+
+        // Without any auth token, /api/media/exists and /api/ai-transcribe should not fire failing HTTP calls
+        currentToken = '';
+        global.window.getAuthHeaders = async (extra = {}) => Object.assign({}, extra || {});
+        ImageServer.clearMediaCaches();
+        const beforeCount = seenCalls.length;
+        const unauthMap = await ImageServer.checkMediaAvailability(['img_87654321']);
+        assert.equal(unauthMap.img_87654321, false);
+        assert.equal(seenCalls.length, beforeCount, 'unauthenticated media availability check must not call protected POST endpoint');
+
+        await assert.rejects(
+            () => Platform.transcribeAudio({ mime: 'audio/webm', dataBase64: 'AAAA' }),
+            (err) => err.status === 401 && err.code === 'UNAUTHENTICATED'
+        );
+        assert.equal(seenCalls.length, beforeCount, 'unauthenticated transcribeAudio must fail cleanly before calling endpoint');
+    } finally {
+        global.window = origWindow;
+        global.fetch = origFetch;
+        global.location = origLocation;
+    }
+});
+
+test('AiService.ask retries 401 with refreshed Firebase token and maps auth vs CORS errors accurately', async () => {
+    const origWindow = global.window;
+    const origFetch = global.fetch;
+    try {
+        let refreshCount = 0;
+        global.window = {
+            getAuthHeaders: async (extra = {}, forceRefresh = false) => {
+                if (forceRefresh) refreshCount++;
+                return Object.assign({}, extra, {
+                    Authorization: forceRefresh ? 'Bearer fresh-ai-token' : 'Bearer old-ai-token'
+                });
+            }
+        };
+
+        const AiService = require('../ai-service.js');
+        const authSeen = [];
+        global.fetch = async (_url, init) => {
+            authSeen.push(init.headers.Authorization);
+            if (init.headers.Authorization === 'Bearer old-ai-token') {
+                return {
+                    ok: false,
+                    status: 401,
+                    headers: { get: () => 'application/json' },
+                    text: async () => JSON.stringify({ ok: false, code: 'INVALID_AUTH_TOKEN', error: 'expired' })
+                };
+            }
+            return {
+                ok: true,
+                status: 200,
+                headers: { get: () => 'application/json' },
+                text: async () => JSON.stringify({ ok: true, text: 'الإجابة الصحيحة' })
+            };
+        };
+
+        const reply = await AiService.ask('اختبار');
+        assert.equal(reply, 'الإجابة الصحيحة');
+        assert.equal(refreshCount, 1);
+        assert.deepEqual(authSeen, ['Bearer old-ai-token', 'Bearer fresh-ai-token']);
+
+        // CORS / network failure must produce clear diagnostic instead of misleading API key message
+        global.fetch = async () => {
+            throw new TypeError('Failed to fetch');
+        };
+        await assert.rejects(
+            () => AiService.ask('اختبار'),
+            (err) => /CORS|Access-Control-Allow-Headers/i.test(err.message) && !/VITE_NVIDIA_API_KEY/.test(err.message)
+        );
+    } finally {
+        global.window = origWindow;
+        global.fetch = origFetch;
+    }
+});
+
+test('server.js uses modular firebase-admin/auth getAuth().verifyIdToken instead of removed admin.auth()', async () => {
+    const serverSrc = fs.readFileSync(path.resolve(__dirname, '../server.js'), 'utf8');
+    assert.doesNotMatch(serverSrc, /\badmin\.(auth|database|credential|apps)\b/);
+    assert.match(serverSrc, /require\('firebase-admin\/auth'\)/);
+    assert.match(serverSrc, /require\('firebase-admin\/database'\)/);
+
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    const srvMod = require('../server.js');
+    try {
+        await assert.rejects(
+            () => srvMod.verifyFirebaseIdToken('malformed-token-value-1234567890'),
+            (err) => {
+                assert.equal(err.code, 'INVALID_AUTH_TOKEN');
+                const causeMsg = String((err.cause && err.cause.message) || '');
+                assert.doesNotMatch(causeMsg, /admin\.auth is not a function/);
+                assert.equal(err.cause && err.cause.code, 'auth/argument-error');
+                return true;
+            }
+        );
+    } finally {
+        process.env.NODE_ENV = prevEnv;
+    }
+});
