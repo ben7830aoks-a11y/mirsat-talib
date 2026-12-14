@@ -576,7 +576,12 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     const voiceUp = await fetch(`${baseUrl}/api/voice-notes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer valid-token-alice-1234567890' },
-        body: JSON.stringify({ mime: 'audio/webm', dataBase64: Buffer.from('mock-voice-data').toString('base64'), durationSec: 3 })
+        body: JSON.stringify({
+            mime: 'audio/webm',
+            dataBase64: Buffer.from('mock-voice-data').toString('base64'),
+            durationSec: 3,
+            roomId: 'grp_allowed'
+        })
     });
     assert.equal(voiceUp.status, 200);
     const voiceJson = await voiceUp.json();
@@ -585,7 +590,7 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     const unauthVoiceGet = await fetch(`${baseUrl}/api/voice-notes/${voiceJson.id}`);
     assert.equal(unauthVoiceGet.status, 401);
 
-    const authVoiceGet = await fetch(`${baseUrl}/api/voice-notes/${voiceJson.id}`, {
+    const authVoiceGet = await fetch(`${baseUrl}/api/voice-notes/${voiceJson.id}?roomId=grp_allowed`, {
         headers: { 'Authorization': 'Bearer valid-token-alice-1234567890' }
     });
     assert.equal(authVoiceGet.status, 200);
