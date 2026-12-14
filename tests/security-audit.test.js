@@ -445,3 +445,12 @@ test('Security Audit: public profiles expose only the intended public username a
     assert.ok(userRule.includes("newData.child('role').val() != 'admin'"), 'users cannot assign themselves admin role');
     assert.ok(userRule.includes("data.child('role').val() == newData.child('role').val()"), 'existing role cannot be escalated by changing profile');
 });
+
+test('Deployment metadata points to the current GitHub Pages project URL', () => {
+    const html = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf8');
+    const currentUrl = 'https://ben7830aoks-a11y.github.io/mirsat-talib/';
+    assert.match(html, new RegExp('<link rel="canonical" href="' + currentUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '">'));
+    assert.ok(html.includes('property="og:url" content="' + currentUrl + '"'), 'Open Graph URL must match live Pages URL');
+    assert.ok(html.includes('"url": "' + currentUrl + '"'), 'JSON-LD URL must match live Pages URL');
+    assert.ok(!html.includes('/amine-student-platform/'), 'old project URL must not remain in SEO metadata');
+});
