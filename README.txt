@@ -26,7 +26,7 @@ npm test
 - ملفات الواجهة تُنشر عبر GitHub Pages من إعدادات المستودع / Actions.
 - ملف `database.rules.json` هو النسخة المصدرية لقواعد Realtime Database. راجعها واطابقها مع وظائف التطبيق قبل نشرها يدويًا في Firebase Console. نجاح CI لا يعني أن القواعد نُشرت أو اختُبرت على قاعدة Firebase الحية.
 - `ai-proxy.js` مرجع Cloudflare Worker؛ يحتاج نشرًا مستقلًا وإضافة الأسرار والإعدادات المطلوبة في بيئة Worker. لا تضع مفاتيح مزود الذكاء الاصطناعي في ملفات الواجهة.
-- `server.js` خادم Express للميزات الخلفية؛ يحتاج استضافة Node.js وإعداد Firebase Admin credentials والأسرار المناسبة. GitHub Pages وحده لا يشغّل هذا الخادم.
+- `server.js` خادم Express للميزات الخلفية؛ يحتاج استضافة Node.js وإعداد Firebase Admin credentials والأسرار المناسبة. خدمة Battle تحسب النقاط وتعيد ضبط المباريات عبر Admin SDK؛ بعد نشر الخادم، تحقق من `https://amine-student-platform.onrender.com/api/images/health` وأن `capabilities.battleScoring` تساوي `true`. إذا كانت `false`، اضبط `FIREBASE_SERVICE_ACCOUNT_JSON` أو `GOOGLE_APPLICATION_CREDENTIALS` في إعدادات الاستضافة فقط. GitHub Pages وحده لا يشغّل هذا الخادم.
 - `.env.example` يوضح متغيرات إعداد الخادم. انسخه إلى `.env` على منصة الاستضافة فقط، ولا ترفع ملف `.env` الحقيقي أو مفاتيح Gemini/NVIDIA أو حساب Firebase Service Account إلى GitHub أو ملفات الواجهة.
 - واجهة رفع الوسائط تستخدم عنوان backend قابلًا للتهيئة، مع fallback مضبوط في `image-upload.js`. تحقق من أن الخادم المستخدم منشور ومحدّث قبل اختبار رفع الملفات.
 
