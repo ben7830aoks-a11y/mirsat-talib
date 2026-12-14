@@ -111,6 +111,7 @@ try {
   }), 'the room host must be able to apply a verified result');
 
   await assertSucceeds(get(ref(host, 'battleAnswers/ROOM01/1')), 'the host may read all private answers for the active round');
+  await assertFails(get(ref(player, 'battleAnswers/ROOM01/1')), 'players must not read the whole private answer collection');
   await assertSucceeds(get(ref(player, 'battleAnswers/ROOM01/1/player-1')), 'a player may read only their own answer');
   await assertFails(get(ref(player, 'battleAnswers/ROOM01/1/host-1')), 'players must not read another player’s answer');
   await assertFails(get(ref(outsider, 'battleAnswers/ROOM01/1/player-1')), 'outsiders must not read private answers');
