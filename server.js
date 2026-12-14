@@ -2557,10 +2557,9 @@ app.post('/api/battle/prepare-round', requireFirebaseAuth, battleProcessLimiter,
       lifelineUpdates[uid] = { hiddenIndices: shuffled.slice(0, 2) };
     }
     await battleDb.ref(`battleLifelines/${roomCode}/${round}`).set(lifelineUpdates);
-    // Publish the question and server deadline only after setup is complete.
-    // Both clients receive the same full round duration from this timestamp.
-    await roomRef.update({ status: 'playing', round, question: publicQuestion, roundSec, roundEndsAt: Date.now() + roundSec * 1000, answersClosed: false });
-    return res.json({ ok: true, roomCode, round, playersPrepared: Object.keys(players).length });
+    const roundEndsAt = Date.now() + roundSec * 1000;
+    await roomRef.update({ status: 'playing', round, question: publicQuestion, roundSec, roundEndsAt, answersClosed: false });
+    return res.json({ ok: true, roomCode, round, roundEndsAt, roundSec, playersPrepared: Object.keys(players).length });
   } catch (err) {
     console.error('[battle/prepare-round]', err && err.message ? err.message : err);
     return res.status(500).json({ ok: false, code: 'BATTLE_PREPARE_FAILED', error: 'تعذر تجهيز بيانات الجولة على الخادم.' });
@@ -2651,10 +2650,15 @@ app.post('/api/battle/process-round', requireFirebaseAuth, battleProcessLimiter,
     const players = room.players || {};
     const deadline = Number(room.roundEndsAt) || 0;
     const now = Date.now();
-    const roundExpired = (deadline > 0 && now >= deadline) || room.answersClosed === true;
+    const forceExpire = req.body && req.body.forceExpire === true;
+    const roundExpired = (deadline > 0 && now >= deadline) || room.answersClosed === true || forceExpire;
     const totalMs = Math.max(1000, (Number(room.roundSec) || 20) * 1000);
     let processed = 0;
     let pending = 0;
+
+    if (roundExpired && !room.answersClosed) {
+      await roomRef.update({ answersClosed: true });
+    }
 
     for (const uid of Object.keys(players)) {
       const player = players[uid];
@@ -2699,7 +2703,8 @@ app.post('/api/battle/process-round', requireFirebaseAuth, battleProcessLimiter,
 
       const playerRef = battleDb.ref(`public/battles/${roomCode}/players/${uid}`);
       const playerTxn = await playerRef.transaction((current) => {
-        if (!current || Number(current.processedRound) >= round) return;
+        if (!current) current = Object.assign({}, player);
+        if (Number(current.processedRound) >= round) return current;
         current.score = (Number(current.score) || 0) + (Number(result.earned) || 0);
         current.streak = Number(result.streak) || 0;
         current.maxStreak = Math.max(Number(current.maxStreak) || 0, Number(result.maxStreak) || 0);
