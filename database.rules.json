@@ -42,8 +42,8 @@
       }
     },
     "studentIndex": {
-      ".read": "auth != null",
       "$studentId": {
+        ".read": "auth != null",
         ".write": "auth != null && (!data.exists() && newData.val() == auth.uid)",
         ".validate": "newData.isString() && newData.val() == auth.uid"
       }
