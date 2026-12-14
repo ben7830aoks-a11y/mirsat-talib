@@ -880,15 +880,16 @@
                 await beginRound(1);
             } else {
                 const d = db();
-                for (const uid of Object.keys(players)) {
-                    await d.ref('public/battles/' + roomCode + '/players/' + uid).update({
-                        score: 0,
-                        processedRound: 0,
-                        streak: 0,
-                        maxStreak: 0,
-                        eliminated: false
-                    }).catch(() => {});
-                }
+                const authUser = (typeof firebase !== 'undefined' && firebase.auth) ? firebase.auth().currentUser : null;
+                if (!authUser) throw new Error('انتهت جلسة تسجيل الدخول، أعد تسجيل الدخول لإعادة المباراة.');
+                const idToken = await authUser.getIdToken();
+                const resetResponse = await fetch(BATTLE_API_BASE + '/api/battle/reset-match', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + idToken },
+                    body: JSON.stringify({ roomCode })
+                });
+                const resetPayload = await resetResponse.json().catch(() => ({}));
+                if (!resetResponse.ok) throw new Error(resetPayload.error || resetPayload.code || 'تعذر إعادة ضبط نتائج المباراة');
                 await d.ref('battleAnswers/' + roomCode).remove().catch(() => {});
                 await d.ref('battleLifelines/' + roomCode).remove().catch(() => {});
                 await d.ref('public/battles/' + roomCode + '/answers').remove().catch(() => {});
