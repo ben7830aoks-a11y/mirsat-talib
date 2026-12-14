@@ -579,7 +579,8 @@
                 team: 'A',
                 streak: 0,
                 eliminated: false,
-                joinedAt: ts()
+                joinedAt: ts(),
+                    processedRound: 0
             });
             if ($('ar2ChatFeed')) $('ar2ChatFeed').innerHTML = '';
             listenRoom();
@@ -643,7 +644,8 @@
                 streak: 0,
                 eliminated: false,
                 isBot: true,
-                joinedAt: ts()
+                joinedAt: ts(),
+                    processedRound: 0
             });
             await window.ar2StartGame();
         } catch (err) {
@@ -722,7 +724,8 @@
                     team,
                     streak: 0,
                     eliminated: false,
-                    joinedAt: ts()
+                    joinedAt: ts(),
+                    processedRound: 0
                 });
             }
             localMode = false;
@@ -867,6 +870,7 @@
                 for (const uid of Object.keys(players)) {
                     await d.ref('public/battles/' + roomCode + '/players/' + uid).update({
                         score: 0,
+                        processedRound: 0,
                         streak: 0,
                         maxStreak: 0,
                         eliminated: false
@@ -992,13 +996,7 @@
                 checkAutoAdvanceLocal();
             } else {
                 const d = db();
-                await d.ref(`public/battles/${roomCode}/answers/${r}/bot_ai`).set({ idx: chosen, correct: botCorrect, earned, at: ts() }).catch(() => {});
-                await d.ref(`public/battles/${roomCode}/players/bot_ai`).update({
-                    score: (Number(bot.score) || 0) + earned,
-                    streak: nextStreak,
-                    maxStreak: Math.max(Number(bot.maxStreak) || 0, nextStreak),
-                    eliminated: botElim
-                }).catch(() => {});
+                await d.ref(`public/battles/${roomCode}/answers/${r}/bot_ai`).set({ idx: chosen, at: ts() }).catch(() => {});
             }
         }, delayMs);
     }
@@ -1068,15 +1066,7 @@
         } else {
             const d = db();
             try {
-                await d.ref(`public/battles/${roomCode}/answers/${r}/${me()}`).set({ idx, correct, earned, at: ts() });
-                const myPlayer = (lastRoom.players && lastRoom.players[me()]) || {};
-                const myScore = Number(myPlayer.score) || 0;
-                await d.ref(`public/battles/${roomCode}/players/${me()}`).update({
-                    score: myScore + earned,
-                    streak: myStreak,
-                    maxStreak: Math.max(Number(myPlayer.maxStreak) || 0, myMaxStreak),
-                    eliminated: myEliminated
-                });
+                await d.ref(`public/battles/${roomCode}/answers/${r}/${me()}`).set({ idx, at: ts() });
                 showRoundFeedback(correct, timedOut, earned, speedBonus, mult, q, correctIdx);
                 drawGame();
             } catch (err) {
@@ -1290,9 +1280,54 @@
         }
     }
 
+    const hostProcessedAnswers = new Set();
+
+    async function processHostRoundAnswers() {
+        if (!lastRoom || !isHost() || localMode || lastRoom.status !== 'playing') return;
+        const d = db();
+        const round = Number(lastRoom.round) || 0;
+        const question = lastRoom.question || {};
+        const correctIdx = Number.isInteger(question.answer) ? question.answer : 0;
+        const answers = (lastRoom.answers && lastRoom.answers[round]) || {};
+        const players = lastRoom.players || {};
+        const totalMs = Math.max(1000, (Number(lastRoom.roundSec) || 20) * 1000);
+
+        for (const uid of Object.keys(answers)) {
+            const answer = answers[uid] || {};
+            const player = players[uid];
+            if (!player || !Number.isInteger(Number(answer.idx))) continue;
+            const lockKey = roomCode + ':' + round + ':' + uid;
+            if (Number(player.processedRound) >= round || hostProcessedAnswers.has(lockKey)) continue;
+            hostProcessedAnswers.add(lockKey);
+            const correct = Number(answer.idx) === correctIdx;
+            const answeredAt = Number(answer.at) || Date.now();
+            const leftMs = Math.max(0, Math.min(totalMs, (Number(lastRoom.roundEndsAt) || Date.now()) - answeredAt));
+            const speedBonus = correct ? Math.round((leftMs / totalMs) * MAX_SPEED_BONUS) : 0;
+            const nextStreak = correct ? (Number(player.streak) || 0) + 1 : 0;
+            const earned = correct ? Math.round((BASE_POINTS + speedBonus) * getStreakMultiplier(nextStreak)) : 0;
+            const eliminated = !correct && lastRoom.paceMode === 'sudden_death';
+            try {
+                const result = await d.ref(`public/battles/${roomCode}/players/${uid}`).transaction((current) => {
+                    if (!current || Number(current.processedRound) >= round) return;
+                    current.score = (Number(current.score) || 0) + earned;
+                    current.streak = nextStreak;
+                    current.maxStreak = Math.max(Number(current.maxStreak) || 0, nextStreak);
+                    current.eliminated = eliminated;
+                    current.processedRound = round;
+                    return current;
+                });
+                if (!result.committed) hostProcessedAnswers.delete(lockKey);
+            } catch (err) {
+                hostProcessedAnswers.delete(lockKey);
+                status('تعذر اعتماد نتيجة اللاعب: ' + errText(err), true);
+            }
+        }
+    }
+
     async function hostTick() {
         if (hostAdvanceLock || !lastRoom || !isHost() || lastRoom.status !== 'playing' || localMode) return;
         const d = db();
+        await processHostRoundAnswers();
         const now = Date.now();
         const r = lastRoom.round;
         const activePlayers = Object.keys(lastRoom.players || {}).filter((uid) => !lastRoom.players[uid].eliminated);
@@ -1356,7 +1391,10 @@
             lastRoom = snap.val() || {};
             const isNewRound = (lastRoom.round !== prevRound) || (lastRoom.status === 'playing' && prevStatus !== 'playing');
             onRoomStateUpdated(isNewRound);
-            if (isHost() && !hostTimer) hostTimer = setInterval(hostTick, 1000);
+            if (isHost()) {
+                processHostRoundAnswers();
+                if (!hostTimer) hostTimer = setInterval(hostTick, 1000);
+            }
         }, (err) => status('تعذر تحديث الغرفة: ' + errText(err), true));
     }
 
