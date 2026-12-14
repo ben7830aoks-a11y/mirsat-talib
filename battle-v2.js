@@ -43,6 +43,7 @@
     let arenaWsBound = false;
     let hostAdvanceLock = false;
     const hostProcessedAnswers = new Set();
+    const multiplayerFeedbackRounds = new Set();
     let soundEnabled = true;
     let lobbyTab = 'create';
 
@@ -368,6 +369,7 @@
 
     function resetMatchClientState() {
         hostProcessedAnswers.clear();
+        multiplayerFeedbackRounds.clear();
         answeredRound = 0;
         selectedIdxForRound = {};
         myStreak = 0;
@@ -879,6 +881,8 @@
                     }).catch(() => {});
                 }
                 await d.ref('public/battles/' + roomCode + '/answers').remove().catch(() => {});
+                await d.ref('public/battles/' + roomCode + '/roundResults').remove().catch(() => {});
+                await d.ref('battleSecrets/' + roomCode).remove().catch(() => {});
                 await d.ref('public/battles/' + roomCode).update({
                     rounds: cfg.rounds,
                     roundSec: cfg.roundSec,
@@ -941,10 +945,26 @@
             onRoomStateUpdated(true);
         } else {
             const d = db();
+            const publicQuestion = { ...q };
+            delete publicQuestion.answer;
+            delete publicQuestion.explanation;
+            publicQuestion.revealed = false;
+            await d.ref(`battleSecrets/${roomCode}/${n}`).set({
+                answer: q.answer,
+                explanation: q.explanation || '',
+                q: q.q || '',
+                options: q.options || []
+            });
+            const wrongIndices = (q.options || []).map((_, i) => i).filter((i) => i !== q.answer);
+            const lifelineWrites = Object.keys(lastRoom.players || {}).map((uid) => {
+                const shuffled = wrongIndices.slice().sort(() => Math.random() - 0.5);
+                return d.ref(`battleLifelines/${roomCode}/${n}/${uid}`).set({ hiddenIndices: shuffled.slice(0, 2) });
+            });
+            await Promise.all(lifelineWrites);
             await d.ref('public/battles/' + roomCode).update({
                 status: 'playing',
                 round: n,
-                question: q,
+                question: publicQuestion,
                 roundSec,
                 roundEndsAt: endsAt
             });
@@ -969,7 +989,13 @@
         botTimer = setTimeout(async () => {
             if (!lastRoom || lastRoom.status !== 'playing' || lastRoom.round !== r) return;
             const q = lastRoom.question || {};
-            const correctIdx = Number.isInteger(q.answer) ? q.answer : 0;
+            let correctIdx = Number.isInteger(q.answer) ? q.answer : 0;
+            if (!localMode) {
+                const secretSnap = await db().ref(`battleSecrets/${roomCode}/${r}`).get();
+                const secret = secretSnap.val() || {};
+                if (!Number.isInteger(secret.answer)) return;
+                correctIdx = secret.answer;
+            }
             const optsLen = (q.options || []).length || 4;
             const botCorrect = Math.random() < accRate;
             let chosen = correctIdx;
@@ -1018,6 +1044,24 @@
         selectedIdxForRound[r] = idx;
 
         const q = lastRoom.question || {};
+        if (!localMode) {
+            const d = db();
+            try {
+                await d.ref(`public/battles/${roomCode}/answers/${r}/${me()}`).set({ idx, at: ts() });
+                const fbWrap = $('ar2RoundFeedbackWrap');
+                const fb = $('ar2RoundFeedback');
+                if (fbWrap && fb) {
+                    fbWrap.classList.remove('hidden');
+                    fb.textContent = 'تم تسجيل إجابتك. انتظر بقية اللاعبين لإظهار النتيجة.';
+                    fb.style.color = '#2563eb';
+                }
+                drawGame();
+            } catch (err) {
+                if (!timedOut) answeredRound = 0;
+                status('تعذر تسجيل الإجابة: ' + errText(err), true);
+            }
+            return;
+        }
         const correctIdx = Number.isInteger(q.answer) ? q.answer : 0;
         const correct = !timedOut && idx === correctIdx;
 
@@ -1052,30 +1096,18 @@
 
         playTone(correct ? 'correct' : 'wrong');
 
-        if (localMode) {
-            lastRoom.answers[r] = lastRoom.answers[r] || {};
-            lastRoom.answers[r][me()] = { idx, correct, earned };
-            const p = lastRoom.players[me()];
-            if (p) {
-                p.score = (Number(p.score) || 0) + earned;
-                p.streak = myStreak;
-                p.maxStreak = Math.max(Number(p.maxStreak) || 0, myMaxStreak);
-                p.eliminated = myEliminated;
-            }
-            showRoundFeedback(correct, timedOut, earned, speedBonus, mult, q, correctIdx);
-            drawGame();
-            checkAutoAdvanceLocal();
-        } else {
-            const d = db();
-            try {
-                await d.ref(`public/battles/${roomCode}/answers/${r}/${me()}`).set({ idx, at: ts() });
-                showRoundFeedback(correct, timedOut, earned, speedBonus, mult, q, correctIdx);
-                drawGame();
-            } catch (err) {
-                if (!timedOut) answeredRound = 0;
-                status('تعذر تسجيل الإجابة: ' + errText(err), true);
-            }
+        lastRoom.answers[r] = lastRoom.answers[r] || {};
+        lastRoom.answers[r][me()] = { idx, correct, earned };
+        const p = lastRoom.players[me()];
+        if (p) {
+            p.score = (Number(p.score) || 0) + earned;
+            p.streak = myStreak;
+            p.maxStreak = Math.max(Number(p.maxStreak) || 0, myMaxStreak);
+            p.eliminated = myEliminated;
         }
+        showRoundFeedback(correct, timedOut, earned, speedBonus, mult, q, correctIdx);
+        drawGame();
+        checkAutoAdvanceLocal();
     }
 
     function showRoundFeedback(correct, timedOut, earned, speedBonus, mult, q, correctIdx) {
@@ -1110,16 +1142,30 @@
     }
 
     /* ---------- Tactical Power-Ups ---------- */
-    window.ar2Use5050 = function () {
+    window.ar2Use5050 = async function () {
         if (used5050 || !lastRoom || lastRoom.status !== 'playing' || myEliminated) return;
         const r = lastRoom.round;
         if (answeredRound === r) return;
         const q = lastRoom.question || {};
-        const opts = q.options || [];
-        const wrongIndices = opts.map((_, i) => i).filter((i) => i !== q.answer);
-        if (wrongIndices.length < 2) return;
-        wrongIndices.sort(() => Math.random() - 0.5);
-        hidden5050Round[r] = new Set(wrongIndices.slice(0, 2));
+        if (localMode) {
+            const wrongIndices = (q.options || []).map((_, i) => i).filter((i) => i !== q.answer);
+            if (wrongIndices.length < 2) return;
+            wrongIndices.sort(() => Math.random() - 0.5);
+            hidden5050Round[r] = new Set(wrongIndices.slice(0, 2));
+        } else {
+            try {
+                const snap = await db().ref(`battleLifelines/${roomCode}/${r}/${me()}`).get();
+                const hidden = snap.val() && snap.val().hiddenIndices;
+                if (!Array.isArray(hidden) || hidden.length < 2) {
+                    toast('تعذر تحميل مساعدة 50/50، حاول مجدداً', true);
+                    return;
+                }
+                hidden5050Round[r] = new Set(hidden);
+            } catch (err) {
+                status('تعذر استخدام مساعدة 50/50: ' + errText(err), true);
+                return;
+            }
+        }
         used5050 = true;
         drawGame();
         toast('تم حذف خيارين خاطئين ✂️');
@@ -1286,8 +1332,10 @@
         if (!lastRoom || !isHost() || localMode || lastRoom.status !== 'playing') return;
         const d = db();
         const round = Number(lastRoom.round) || 0;
-        const question = lastRoom.question || {};
-        const correctIdx = Number.isInteger(question.answer) ? question.answer : 0;
+        const secretSnap = await d.ref(`battleSecrets/${roomCode}/${round}`).get();
+        const secret = secretSnap.val() || {};
+        if (!Number.isInteger(secret.answer)) return;
+        const correctIdx = secret.answer;
         const answers = (lastRoom.answers && lastRoom.answers[round]) || {};
         const players = lastRoom.players || {};
         const totalMs = Math.max(1000, (Number(lastRoom.roundSec) || 20) * 1000);
@@ -1299,28 +1347,73 @@
             const lockKey = roomCode + ':' + round + ':' + uid;
             if (Number(player.processedRound) >= round || hostProcessedAnswers.has(lockKey)) continue;
             hostProcessedAnswers.add(lockKey);
-            const correct = Number(answer.idx) === correctIdx;
-            const answeredAt = Number(answer.at) || Date.now();
-            const leftMs = Math.max(0, Math.min(totalMs, (Number(lastRoom.roundEndsAt) || Date.now()) - answeredAt));
-            const speedBonus = correct ? Math.round((leftMs / totalMs) * MAX_SPEED_BONUS) : 0;
-            const nextStreak = correct ? (Number(player.streak) || 0) + 1 : 0;
-            const earned = correct ? Math.round((BASE_POINTS + speedBonus) * getStreakMultiplier(nextStreak)) : 0;
-            const eliminated = !correct && lastRoom.paceMode === 'sudden_death';
             try {
+                const resultRef = d.ref(`battleSecrets/${roomCode}/${round}/results/${uid}`);
+                const savedResult = await resultRef.get();
+                let resultData = savedResult.val();
+                if (!resultData) {
+                    const correct = Number(answer.idx) >= 0 && Number(answer.idx) === correctIdx;
+                    const leftMs = Math.max(0, Math.min(totalMs, (Number(lastRoom.roundEndsAt) || Date.now()) - Date.now()));
+                    const speedBonus = correct ? Math.round((leftMs / totalMs) * MAX_SPEED_BONUS) : 0;
+                    const nextStreak = correct ? (Number(player.streak) || 0) + 1 : 0;
+                    const multiplier = getStreakMultiplier(nextStreak);
+                    const earned = correct ? Math.round((BASE_POINTS + speedBonus) * multiplier) : 0;
+                    resultData = {
+                        idx: Number(answer.idx),
+                        correct,
+                        timedOut: Number(answer.idx) < 0,
+                        earned,
+                        speedBonus,
+                        multiplier,
+                        streak: nextStreak,
+                        maxStreak: Math.max(Number(player.maxStreak) || 0, nextStreak),
+                        eliminated: !correct && lastRoom.paceMode === 'sudden_death'
+                    };
+                    await resultRef.set(resultData);
+                }
                 const result = await d.ref(`public/battles/${roomCode}/players/${uid}`).transaction((current) => {
                     if (!current || Number(current.processedRound) >= round) return;
-                    current.score = (Number(current.score) || 0) + earned;
-                    current.streak = nextStreak;
-                    current.maxStreak = Math.max(Number(current.maxStreak) || 0, nextStreak);
-                    current.eliminated = eliminated;
+                    current.score = (Number(current.score) || 0) + (Number(resultData.earned) || 0);
+                    current.streak = Number(resultData.streak) || 0;
+                    current.maxStreak = Math.max(Number(current.maxStreak) || 0, Number(resultData.maxStreak) || 0);
+                    current.eliminated = !!resultData.eliminated;
                     current.processedRound = round;
                     return current;
                 });
-                if (!result.committed) hostProcessedAnswers.delete(lockKey);
+                if (!result.committed && (!result.snapshot.exists() || Number(result.snapshot.val().processedRound) < round)) {
+                    hostProcessedAnswers.delete(lockKey);
+                }
             } catch (err) {
                 hostProcessedAnswers.delete(lockKey);
                 status('تعذر اعتماد نتيجة اللاعب: ' + errText(err), true);
             }
+        }
+    }
+
+    async function revealCurrentRound() {
+        if (!lastRoom || !isHost() || localMode || !lastRoom.question || lastRoom.question.revealed) return;
+        const d = db();
+        const round = Number(lastRoom.round) || 0;
+        try {
+            const secretSnap = await d.ref(`battleSecrets/${roomCode}/${round}`).get();
+            const secret = secretSnap.val() || {};
+            if (!Number.isInteger(secret.answer)) return;
+            const resultsSnap = await d.ref(`battleSecrets/${roomCode}/${round}/results`).get();
+            const q = lastRoom.question || {};
+            await d.ref(`public/battles/${roomCode}/roundResults/${round}`).set({
+                answer: secret.answer,
+                explanation: secret.explanation || '',
+                q: q.q || secret.q || '',
+                options: q.options || secret.options || [],
+                results: resultsSnap.val() || {}
+            });
+            await d.ref(`public/battles/${roomCode}/question`).update({
+                answer: secret.answer,
+                explanation: secret.explanation || '',
+                revealed: true
+            });
+        } catch (err) {
+            status('تعذر إظهار نتيجة الجولة: ' + errText(err), true);
         }
     }
 
@@ -1339,6 +1432,7 @@
 
         const allDone = activePlayers.length > 0 && answered >= activePlayers.length;
         const timeUp = now >= (lastRoom.roundEndsAt || 0);
+        if (allDone || timeUp) await revealCurrentRound();
         if ((allDone || timeUp) && !autoAdvanceTimer && explanationOpenedRound !== r) {
             autoAdvanceTimer = setTimeout(() => {
                 if (explanationOpenedRound !== r) advanceRoundOrFinish();
@@ -1347,8 +1441,46 @@
     }
 
     /* ---------- Room Listener & Renderers ---------- */
+    function syncMultiplayerRoundResults() {
+        if (!lastRoom) return;
+        const player = (lastRoom.players && lastRoom.players[me()]) || null;
+        if (player) {
+            myStreak = Number(player.streak) || 0;
+            myMaxStreak = Number(player.maxStreak) || 0;
+            myEliminated = !!player.eliminated;
+        }
+        if (localMode) return;
+        const rounds = lastRoom.roundResults || {};
+        Object.keys(rounds).sort((a, b) => Number(a) - Number(b)).forEach((roundKey) => {
+            const entry = rounds[roundKey] || {};
+            const result = entry.results && entry.results[me()];
+            if (!result) return;
+            const round = Number(roundKey);
+            if (!matchLogs.some((item) => item.round === round)) {
+                matchLogs.push({
+                    round,
+                    q: entry.q || '',
+                    options: entry.options || [],
+                    chosenIdx: Number(result.idx),
+                    correctIdx: Number(entry.answer),
+                    correct: !!result.correct,
+                    timedOut: !!result.timedOut,
+                    explanation: entry.explanation || ''
+                });
+                matchLogs.sort((a, b) => a.round - b.round);
+            }
+            if (round === Number(lastRoom.round) && lastRoom.question && lastRoom.question.revealed && !multiplayerFeedbackRounds.has(round)) {
+                const q = { q: entry.q || '', options: entry.options || [] };
+                showRoundFeedback(!!result.correct, !!result.timedOut, Number(result.earned) || 0, Number(result.speedBonus) || 0, Number(result.multiplier) || 1, q, Number(entry.answer));
+                playTone(result.correct ? 'correct' : 'wrong');
+                multiplayerFeedbackRounds.add(round);
+            }
+        });
+    }
+
     function onRoomStateUpdated(isNewRound) {
         if (!lastRoom) return;
+        syncMultiplayerRoundResults();
         if (isNewRound) {
             const hintBox = $('ar2HintBox');
             if (hintBox) { hintBox.classList.add('hidden'); hintBox.textContent = ''; }
@@ -1507,7 +1639,7 @@
                 b.innerHTML = `<span class="ar2-opt-key">${letters[i] || (i + 1)}</span><span class="ar2-opt-txt"></span>`;
                 b.querySelector('.ar2-opt-txt').textContent = text;
 
-                if (done) {
+                if (done && (localMode || q.revealed === true)) {
                     if (i === q.answer) b.classList.add('right');
                     else if (i === chosen && i !== q.answer) b.classList.add('wrong');
                 }
