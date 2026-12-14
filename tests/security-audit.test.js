@@ -104,8 +104,10 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     assert.match(battleClient, /delete publicQuestion\.answer/, 'multiplayer question payload must omit the answer key');
     assert.match(battleClient, /\/api\/battle\/process-round/, 'multiplayer scoring must be requested from the backend');
     assert.doesNotMatch(battleClient, /current\.score = \(Number\(current\.score\)/, 'browser code must not calculate or write trusted scores');
+    assert.match(battleClient, /\/api\/battle\/reset-match/, 'browser rematch reset must use the trusted backend');
     const serverSource = fs.readFileSync(path.resolve(__dirname, '../server.js'), 'utf8');
     assert.match(serverSource, /app\.post\('\/api\/battle\/process-round', requireFirebaseAuth/, 'battle scoring endpoint must require Firebase authentication');
+    assert.match(serverSource, /app\.post\('\/api\/battle\/reset-match', requireFirebaseAuth/, 'battle rematch reset endpoint must require Firebase authentication');
     assert.match(serverSource, /room\.hostUid !== req\.authUser\.uid/, 'only the authenticated room host may request scoring');
     assert.match(serverSource, /resultRef\.transaction/, 'round results must be persisted idempotently on the server');
     assert.match(serverSource, /playerRef\.transaction/, 'player score updates must use server-side transactions');
