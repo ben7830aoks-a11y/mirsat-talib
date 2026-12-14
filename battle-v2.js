@@ -1353,10 +1353,13 @@
         const players = roomData.players || {};
         const totalMs = Math.max(1000, (Number(roomData.roundSec) || 20) * 1000);
 
-        for (const uid of Object.keys(answers)) {
-            const answer = answers[uid] || {};
+        const deadline = Number(roomData.roundEndsAt) || Date.now();
+        const roundExpired = Date.now() >= deadline;
+        for (const uid of Object.keys(players)) {
             const player = players[uid];
-            if (!player || !Number.isInteger(Number(answer.idx))) continue;
+            if (!player || (player.eliminated && !answers[uid])) continue;
+            const answer = answers[uid] || (roundExpired ? { idx: -1, at: deadline } : null);
+            if (!answer || !Number.isInteger(Number(answer.idx))) continue;
             const lockKey = roomCode + ':' + round + ':' + uid;
             if (Number(player.processedRound) >= round || hostProcessedAnswers.has(lockKey)) continue;
             hostProcessedAnswers.add(lockKey);
