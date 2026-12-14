@@ -412,7 +412,9 @@ test('Security Audit: public profiles validate supported app fields and keep wri
     const profile = rules.publicProfiles['$uid'];
     assert.equal(rules.publicProfiles['.read'], true, 'public profile lookup remains available');
     assert.equal(profile['.write'], 'auth != null && auth.uid == $uid', 'only the owner may write profile data');
-    for (const field of ['studentId', 'name', 'online', 'lastSeen', 'avatar', 'gender', 'createdAt']) {\n        assert.ok(profile[field] && profile[field]['.validate'], 'public profile field must be validated: ' + field);\n    }
+    for (const field of ['studentId', 'name', 'online', 'lastSeen', 'avatar', 'gender', 'createdAt']) {
+        assert.ok(profile[field] && profile[field]['.validate'], 'public profile field must be validated: ' + field);
+    }
 
     const app = fs.readFileSync(path.resolve(__dirname, '../app.js'), 'utf8');
     const auth = fs.readFileSync(path.resolve(__dirname, '../firebase-auth.js'), 'utf8');
