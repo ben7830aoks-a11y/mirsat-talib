@@ -114,6 +114,8 @@ try {
   await assertFails(set(ref(player, 'public/battles/ROOMEXPIRED/answers/1/player-1'), { idx: 1, at: Date.now() }), 'answers must be rejected after the round deadline');
   await assertFails(set(ref(player, 'public/battles/ROOM01/answers/1/player-1'), { idx: 1, at: Date.now(), correct: true, earned: 1000 }), 'clients must not submit trusted correctness or score fields');
   await assertFails(set(ref(player, 'public/battles/ROOMCLOSED/answers/1/player-1'), { idx: 1, at: Date.now() }), 'players must not submit answers after the host closes the round');
+  await assertFails(set(ref(player, 'public/battles/ROOM01/answers/2/player-1'), { idx: 1, at: Date.now() }), 'players may only answer the currently active round');
+  await assertFails(set(ref(player, 'public/battles/ROOM01/extraTimeRequests/2/player-1'), 1), 'extra-time requests must target the current round path');
   await assertFails(set(ref(player, 'public/battles/ROOMCLOSED/extraTimeRequests/1/player-1'), 1), 'extra time cannot be requested after a round is closed');
 
   await assertFails(set(ref(outsider, 'messages/group1/msg1'), {
