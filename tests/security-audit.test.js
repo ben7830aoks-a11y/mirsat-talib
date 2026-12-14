@@ -102,7 +102,9 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
         'users/uid_alice': { username: 'أليس الحقيقية', studentId: '654321' },
         'users/uid_bob': { username: 'بوب الحقيقي', studentId: '123456' },
         'conversations/grp_allowed': { createdBy: 'uid_alice', members: { uid_alice: true } },
-        'conversations/grp_secret': { createdBy: 'uid_charlie', members: { uid_charlie: true } }
+        'conversations/grp_secret': { createdBy: 'uid_charlie', members: { uid_charlie: true } },
+        'public/battles/ROOMALICE': { players: { uid_alice: { name: 'Alice' } } },
+        'public/battles/ROOMBOB': { players: { uid_bob: { name: 'Bob' } } }
     };
 
     srvMod.setTestHooks({
@@ -305,6 +307,19 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
     const deniedGrp = await aliceWs.nextMsg();
     assert.equal(deniedGrp.type, 'room:error');
     assert.equal(deniedGrp.code, 'ROOM_ACCESS_DENIED');
+
+    // Arena access must be backed by an existing RTDB battle and player membership.
+    const arenaWs = await connectWsClient();
+    arenaWs.ws.send(JSON.stringify({ type: 'ws:auth', token: aliceToken }));
+    assert.equal((await arenaWs.nextMsg()).type, 'ws:authed');
+    arenaWs.ws.send(JSON.stringify({ type: 'room:join', room: 'arena:ROOMALICE' }));
+    assert.equal((await arenaWs.nextMsg()).type, 'room:peers');
+    assert.equal((await arenaWs.nextMsg()).type, 'wb:state');
+    arenaWs.ws.send(JSON.stringify({ type: 'room:join', room: 'arena:ROOMBOB' }));
+    const deniedArena = await arenaWs.nextMsg();
+    assert.equal(deniedArena.type, 'room:error');
+    assert.equal(deniedArena.code, 'ROOM_ACCESS_DENIED');
+    arenaWs.ws.close();
 
     // Unauthorized DM
     aliceWs.ws.send(JSON.stringify({ type: 'room:join', room: 'dm_uid_bob_uid_charlie' }));
