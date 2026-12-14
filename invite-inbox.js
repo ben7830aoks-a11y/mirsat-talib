@@ -237,11 +237,11 @@
             key = 'n_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
         }
 
-        const results = await Promise.allSettled([
-            d.ref('public/notifications/' + toUid + '/' + key).set(record),
-            d.ref('notifications/' + toUid + '/' + key).set(record)
-        ]);
-        return results.some((r) => r.status === 'fulfilled');
+        // The deployed rules allow verified message notifications only under
+        // public/notifications. Writing the legacy root path in parallel can
+        // silently fail and must not be treated as successful delivery.
+        await d.ref('public/notifications/' + toUid + '/' + key).set(record);
+        return true;
     }
 
     async function sendMessageNotification(opts) {
@@ -254,6 +254,7 @@
             type: 'message',
             chatId: o.chatId || o.conversationId || '',
             conversationId: o.conversationId || o.chatId || '',
+            messageId: String(o.messageId || '').trim(),
             preview: preview || 'أرسل لك رسالة جديدة',
             status: ''
         });
