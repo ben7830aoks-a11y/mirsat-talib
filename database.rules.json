@@ -317,6 +317,23 @@
         ".read": "auth != null && auth.uid == $uid",
         ".write": "auth != null && (auth.uid == $uid || root.child('teachers').child(auth.uid).exists())"
       }
+    },
+    "battleSecrets": {
+      "$roomCode": {
+        ".read": "auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()",
+        ".write": "auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()"
+      }
+    },
+    "battleLifelines": {
+      "$roomCode": {
+        "$round": {
+          "$uid": {
+            ".read": "auth != null && auth.uid == $uid",
+            ".write": "auth != null && auth.uid == root.child('public').child('battles').child($roomCode).child('hostUid').val()",
+            ".validate": "newData.hasChildren(['hiddenIndices']) && newData.child('hiddenIndices').hasChildren()"
+          }
+        }
+      }
     }
   }
 }
