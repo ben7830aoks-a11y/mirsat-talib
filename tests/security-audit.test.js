@@ -38,6 +38,12 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     assert.equal(rules.users['$uid']['.read'], 'auth != null && auth.uid == $uid');
     assert.equal(rules.users['$uid']['.write'], 'auth != null && auth.uid == $uid');
     assert.equal(rules.notifications['$uid']['.read'], 'auth != null && auth.uid == $uid');
+    for (const path of ['submissions', 'examSubmissions']) {
+        const rule = rules[path]['$subId']['.write'];
+        assert.match(rule, /!data\.hasChild\('score'\)/, `${path}: student cannot modify a graded record`);
+        assert.match(rule, /newData\.child\('studentUid'\)\.val\(\) == auth\.uid/, `${path}: student identity must remain owner`);
+    }
+
 });
 
 test('Security Audit: AiService never reads or sends client API keys', () => {
