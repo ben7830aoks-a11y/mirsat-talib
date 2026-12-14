@@ -89,6 +89,9 @@ try {
   await assertSucceeds(get(ref(player, 'battleLifelines/ROOM01/1/player-1')), 'players may read their own private 50/50 hint');
   await assertFails(get(ref(player, 'battleLifelines/ROOM01/1/host-1')), 'players must not read another player’s 50/50 hint');
   await assertSucceeds(set(ref(host, 'battleLifelines/ROOM01/1/outsider'), { hiddenIndices: [0, 2] }), 'host may provision private 50/50 hints');
+  await assertSucceeds(set(ref(host, 'battleAnswers/ROOM01'), null), 'host may clear all private answers for a rematch');
+  await assertSucceeds(set(ref(host, 'battleLifelines/ROOM01'), null), 'host may clear all private lifeline hints for a rematch');
+  await assertFails(set(ref(player, 'battleAnswers/ROOM01'), null), 'players cannot clear the private answer collection');
   await assertSucceeds(update(ref(host), { 'public/battles/ROOM01/roundEndsAt': now + 25000, 'battleSecrets/ROOM01/1/extraTimeApplied/player-1': true }), 'host may atomically apply a requested extra-time extension');
   await assertFails(set(ref(player, 'battleSecrets/ROOM01/1'), { answer: 3 }), 'players must not overwrite private answer keys');
   await assertFails(set(ref(outsider, 'public/battles/ROOM01/players/outsider'), { name: 'Late joiner', score: 0, team: 'A', processedRound: 0 }), 'new players must not join after a match starts');
