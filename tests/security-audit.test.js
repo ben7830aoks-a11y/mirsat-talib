@@ -22,7 +22,8 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     }
 
     // studentIndex must forbid overwriting an existing studentId or hijacking another UID
-    assert.equal(rules.studentIndex['.read'], 'auth != null');
+    assert.equal(rules.studentIndex['.read'], undefined, 'studentIndex must not expose the whole directory');
+    assert.equal(rules.studentIndex['$studentId']['.read'], 'auth != null', 'authenticated users may check a single ID');
     assert.equal(
         rules.studentIndex['$studentId']['.write'],
         'auth != null && (!data.exists() && newData.val() == auth.uid)'
