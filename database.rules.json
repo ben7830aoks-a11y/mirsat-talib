@@ -92,13 +92,13 @@
       "invites": {
         "$uid": {
           ".read": "auth != null && auth.uid == $uid",
-          ".write": "auth != null && (auth.uid == $uid || newData.child('senderUid').val() === auth.uid || data.child('senderUid').val() === auth.uid)"
+          ".write": "auth != null && (auth.uid == $uid || newData.child('senderUid').val() == auth.uid || data.child('senderUid').val() == auth.uid || newData.child('fromUid').val() == auth.uid || data.child('fromUid').val() == auth.uid)"
         }
       },
       "groupInvites": {
         "$uid": {
           ".read": "auth != null && auth.uid == $uid",
-          ".write": "auth != null && (auth.uid == $uid || newData.child('senderUid').val() === auth.uid || data.child('senderUid').val() === auth.uid)"
+          ".write": "auth != null && (auth.uid == $uid || newData.child('senderUid').val() == auth.uid || data.child('senderUid').val() == auth.uid || newData.child('fromUid').val() == auth.uid || data.child('fromUid').val() == auth.uid)"
         }
       },
       "inviteResponses": {
