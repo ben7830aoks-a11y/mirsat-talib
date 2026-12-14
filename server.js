@@ -2382,6 +2382,46 @@ app.use(express.static(__dirname, {
 }));
 
 // Battle scoring is performed with the Admin SDK; the browser never supplies scores.
+app.post('/api/battle/reset-match', requireFirebaseAuth, battleProcessLimiter, async (req, res) => {
+  const roomCode = String((req.body && req.body.roomCode) || '').trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{4,16}$/.test(roomCode)) {
+    return res.status(400).json({ ok: false, code: 'INVALID_BATTLE_ROOM', error: 'رمز الغرفة غير صالح.' });
+  }
+  const battleDb = getBattleDatabase();
+  if (!battleDb) {
+    return res.status(503).json({ ok: false, code: 'BATTLE_SCORING_UNAVAILABLE', error: 'خدمة المعارك غير مهيأة على الخادم.' });
+  }
+  try {
+    const roomRef = battleDb.ref(`public/battles/${roomCode}`);
+    const roomSnap = await roomRef.get();
+    const room = roomSnap.exists() ? roomSnap.val() : null;
+    if (!room) return res.status(404).json({ ok: false, code: 'BATTLE_NOT_FOUND', error: 'الغرفة غير موجودة.' });
+    if (room.hostUid !== req.authUser.uid) {
+      return res.status(403).json({ ok: false, code: 'HOST_ONLY', error: 'إعادة ضبط المعركة متاحة للمضيف فقط.' });
+    }
+    if (!['waiting', 'finished'].includes(room.status)) {
+      return res.status(409).json({ ok: false, code: 'MATCH_STILL_ACTIVE', error: 'لا يمكن إعادة ضبط مباراة نشطة.' });
+    }
+    const players = room.players || {};
+    for (const uid of Object.keys(players)) {
+      const playerRef = battleDb.ref(`public/battles/${roomCode}/players/${uid}`);
+      await playerRef.transaction((current) => {
+        if (!current) return;
+        current.score = 0;
+        current.processedRound = 0;
+        current.streak = 0;
+        current.maxStreak = 0;
+        current.eliminated = false;
+        return current;
+      });
+    }
+    return res.json({ ok: true, roomCode, resetPlayers: Object.keys(players).length });
+  } catch (err) {
+    console.error('[battle/reset-match]', err && err.message ? err.message : err);
+    return res.status(500).json({ ok: false, code: 'BATTLE_RESET_FAILED', error: 'تعذر إعادة ضبط نتائج المعركة على الخادم.' });
+  }
+});
+
 app.post('/api/battle/process-round', requireFirebaseAuth, battleProcessLimiter, async (req, res) => {
   const roomCode = String((req.body && req.body.roomCode) || '').trim().toUpperCase();
   const round = Number(req.body && req.body.round);
