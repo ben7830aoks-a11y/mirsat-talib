@@ -680,6 +680,7 @@
                     window.VoiceComms.sendWs({
                         type: 'dm-call:reject',
                         callId: msg.callId,
+                        targetUid: msg.fromUid,
                         targetPeerId: msg.fromPeerId
                     });
                     return;
