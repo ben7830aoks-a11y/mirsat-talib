@@ -32,9 +32,9 @@ for (const file of jsFiles) {
 
 for (const file of htmlFiles) {
   const html = fs.readFileSync(file, 'utf8');
-  const refs = [...html.matchAll(/(?:src|href)\\s*=\\s*["']([^"'#]+)["']/gi)].map(m => m[1]);
+  const refs = [...html.matchAll(/(?:src|href)\s*=\s*["']([^"'#]+)["']/gi)].map(m => m[1]);
   for (const ref of refs) {
-    if (/^(?:https?:|data:|mailto:|tel:|javascript:|\\/\\/)/i.test(ref)) continue;
+    if (/^(?:https?:|data:|mailto:|tel:|javascript:|\/\/)/i.test(ref)) continue;
     const clean = ref.split(/[?#]/, 1)[0];
     if (!clean) continue;
     const target = path.resolve(path.dirname(file), clean);
@@ -53,7 +53,7 @@ try {
 }
 
 if (errors.length) {
-  console.error(errors.join('\\n\\n'));
+  console.error(errors.join('\n\n'));
   process.exitCode = 1;
 } else {
   console.log(`Site validation passed: ${jsFiles.length} JavaScript files checked and local HTML assets resolved.`);
