@@ -327,7 +327,7 @@
             }
         }
         currentRoom = clean;
-        if (joinedRoomId !== clean) joinRequestedRoomId = '';
+        if (changed || (joinRequestedRoomId && joinRequestedRoomId !== clean)) joinRequestedRoomId = '';
         connectWs();
         if (!(await waitForWsAuth())) return false;
         requestCurrentRoomJoin();
