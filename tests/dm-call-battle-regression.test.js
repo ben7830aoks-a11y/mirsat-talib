@@ -32,7 +32,17 @@ test('DM calls implement ring, accept/reject, SDP offer/answer, ICE and cleanup'
   assert.match(calls, /finish\(/);
 });
 
-test('battle round secrets and 50/50 lifelines are prepared through authenticated server API', () => {\n  assert.match(server, /\/api\/battle\/prepare-round/);\n  assert.match(server, /room\.hostUid !== req\.authUser\.uid/);\n  assert.match(server, /battleSecrets/);\n  assert.match(server, /battleLifelines/);\n  assert.match(battle, /fetchBattleApi\(\s*'\/api\/battle\/prepare-round'/);\n  assert.doesNotMatch(battle, /d\.ref\(.*battleSecrets/);\n  assert.doesNotMatch(battle, /d\.ref\(.*battleLifelines/);\n});\n\ntest('battle start validates Firebase session and round question before publishing playing state', () => {
+test('battle round secrets and 50/50 lifelines are prepared through authenticated server API', () => {
+  assert.match(server, /\/api\/battle\/prepare-round/);
+  assert.match(server, /room\.hostUid !== req\.authUser\.uid/);
+  assert.match(server, /battleSecrets/);
+  assert.match(server, /battleLifelines/);
+  assert.match(battle, /fetchBattleApi\(\s*'\/api\/battle\/prepare-round'/);
+  assert.doesNotMatch(battle, /d\.ref\(.*battleSecrets/);
+  assert.doesNotMatch(battle, /d\.ref\(.*battleLifelines/);
+});
+
+test('battle start validates Firebase session and round question before publishing playing state', () => {
   assert.match(battle, /!localMode\s*&&\s*\(!roomCode\s*\|\|\s*!db\(\)\)/);
   assert.match(battle, /!localMode\s*&&\s*!realUid\(\)/);
   assert.match(battle, /function beginRound/);
