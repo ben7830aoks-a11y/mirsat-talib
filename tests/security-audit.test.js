@@ -38,6 +38,14 @@ test('Security Audit: Firebase RTDB rules remove parent wildcards and protect st
     assert.equal(rules.users['$uid']['.read'], 'auth != null && auth.uid == $uid');
     assert.equal(rules.users['$uid']['.write'], 'auth != null && auth.uid == $uid');
     assert.equal(rules.notifications['$uid']['.read'], 'auth != null && auth.uid == $uid');
+    assert.equal(rules.studentSubmissions['$studentUid']['.write'], undefined, 'studentSubmissions must not have broad parent writes');
+    const studentSubRule = rules.studentSubmissions['$studentUid']['$subId']['.write'];
+    assert.match(studentSubRule, /!data\.exists\(\)/, 'student may only create a new submission, not overwrite a graded one');
+    assert.match(studentSubRule, /auth\.uid == \$studentUid/, 'student write must be scoped to their own UID');
+    assert.match(studentSubRule, /newData\.child\('studentUid'\)\.val\(\) == auth\.uid/, 'submission must bind to authenticated student');
+    assert.match(studentSubRule, /!newData\.hasChild\('score'\)/, 'student cannot submit their own score');
+    assert.match(studentSubRule, /!newData\.hasChild\('grade'\)/, 'student cannot submit their own grade');
+
     for (const path of ['submissions', 'examSubmissions']) {
         const rule = rules[path]['$subId']['.write'];
         assert.match(rule, /!data\.hasChild\('score'\)/, `${path}: student cannot modify a graded record`);
