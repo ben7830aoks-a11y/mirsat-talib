@@ -13,7 +13,7 @@ https://github.com/ben7830aoks-a11y/mirsat-talib
 يتطلب Node.js حديثًا.
 
 ```bash
-npm ci
+npm install
 npm run build
 npm test
 ```
