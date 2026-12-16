@@ -427,7 +427,7 @@ async function callNvidiaSingleModel({ modelId, messages, profile, apiKey, withT
   };
   if (withThinkingKwargs && typeof profile.deepReasoning === 'boolean') payload.chat_template_kwargs = { enable_thinking: profile.deepReasoning };
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 35000);
+  const timeoutId = setTimeout(() => controller.abort(), 120000);
   try {
     const response = await fetch(NVIDIA_ENDPOINT, {
       method: 'POST',
@@ -696,6 +696,23 @@ app.post('/api/ai-proxy', requireFirebaseAuth, aiRateLimiter, async (req, res) =
   const geminiConfigured = Boolean(process.env.GEMINI_API_KEY);
   const isStreamingRequested = String(req.headers.accept || '').includes('text/event-stream');
   let nvidiaStreamStarted = false;
+  let streamHeartbeat = null;
+  const startStreamKeepAlive = () => {
+    if (!isStreamingRequested || streamHeartbeat) return;
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    if (typeof res.flushHeaders === 'function') res.flushHeaders();
+    res.write(': connected\\n\\n');
+    streamHeartbeat = setInterval(() => {
+      if (!res.writableEnded && !res.destroyed) res.write(': keep-alive\\n\\n');
+    }, 15000);
+    const stopHeartbeat = () => {
+      if (streamHeartbeat) { clearInterval(streamHeartbeat); streamHeartbeat = null; }
+    };
+    res.once('close', stopHeartbeat);
+    res.once('finish', stopHeartbeat);
+  };
   const sendNvidiaChunk = isStreamingRequested ? (chunkText) => {
     if (!nvidiaStreamStarted) {
       res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -714,6 +731,8 @@ app.post('/api/ai-proxy', requireFirebaseAuth, aiRateLimiter, async (req, res) =
     });
   }
 
+  if (isStreamingRequested) startStreamKeepAlive();
+
   // 1. Primary Engine: NVIDIA Nemotron 3 Ultra
   let nvidiaErr = null;
   if (nvidiaKey) {
@@ -728,10 +747,6 @@ app.post('/api/ai-proxy', requireFirebaseAuth, aiRateLimiter, async (req, res) =
         onChunk: sendNvidiaChunk
       });
       if (isStreamingRequested) {
-        if (!nvidiaStreamStarted) {
-          res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-          res.setHeader('Cache-Control', 'no-cache, no-transform');
-        }
         res.write('data: [DONE]\n\n');
         return res.end();
       }
@@ -794,6 +809,7 @@ app.post('/api/ai-proxy', requireFirebaseAuth, aiRateLimiter, async (req, res) =
     }
   }
 
+  if (streamHeartbeat) { clearInterval(streamHeartbeat); streamHeartbeat = null; }
   const formattedNvidia = formatAiError(nvidiaErr);
   return res.status(formattedNvidia.status).json({
     code: formattedNvidia.code,
