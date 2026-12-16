@@ -191,7 +191,7 @@
             sendBtn.disabled = true;
             sendBtn.innerHTML = '<span>⏳...</span>';
         }
-        const thinking = bubble('المساعد', '<em>⏳ جاري التفكير وإعداد الشرح...</em>', false);
+        let thinking = bubble('المساعد', '<em>⏳ جاري التفكير وإعداد الشرح...</em>', false);
         const ctx = getStudentContext();
         const sys = ctx ? (SYSTEM + '\n\n' + ctx) : SYSTEM;
 
