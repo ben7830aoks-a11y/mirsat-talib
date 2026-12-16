@@ -681,6 +681,13 @@ app.get('/api/ai-status', (req, res) => {
 
 // Unified AI generation endpoint (NVIDIA Nemotron 3 Ultra primary with Gemini fallback)
 app.post('/api/ai-proxy', requireFirebaseAuth, aiRateLimiter, async (req, res) => {
+  // Safe diagnostics: identify whether browser requests reach the AI route without logging prompts or credentials.
+  console.info('[ai-proxy] request received', {
+    origin: String(req.headers.origin || '').slice(0, 200),
+    streaming: String(req.headers.accept || '').includes('text/event-stream'),
+    hasImages: Boolean(req.body && Array.isArray(req.body.images) && req.body.images.length),
+    authenticated: Boolean(req.authUser && req.authUser.uid)
+  });
   const prompt = String((req.body && req.body.prompt) || '').slice(0, 16000).trim();
   if (!prompt) {
     return res.status(400).json({ error: 'الرجاء إدخال نص السؤال أو الملاحظة' });
@@ -743,10 +750,16 @@ app.post('/api/ai-proxy', requireFirebaseAuth, aiRateLimiter, async (req, res) =
     return res.json({ ok: true, text: result.text, provider: 'gemini', model: result.model, taskProfile });
   } catch (err) {
     if (streamHeartbeat) { clearInterval(streamHeartbeat); streamHeartbeat = null; }
-    console.error('[ai-proxy: gemini-primary]', err && err.message ? err.message : err);
+    console.error('[ai-proxy: gemini-primary]', {
+      message: String((err && err.message) || err || 'unknown').slice(0, 1000),
+      name: String((err && err.name) || ''),
+      code: String((err && err.code) || ''),
+      status: Number((err && (err.status || err.statusCode)) || 0),
+      model: process.env.AI_MODEL || 'gemini-2.5-flash-lite'
+    });
     const formatted = formatAiError(err);
     if (isStreamingRequested) {
-      try { res.write('data: ' + JSON.stringify({ error: formatted.error || 'تعذر إكمال الإجابة عبر Gemini.' }) + '\n\n'); res.end(); } catch (_) {}
+      try { res.write('data: ' + JSON.stringify({ error: formatted.error || 'تعذر إكمال الإجابة عبر Gemini.', code: formatted.code, status: formatted.status }) + '\n\n'); res.end(); } catch (_) {}
       return;
     }
     return res.status(formatted.status).json({ code: formatted.code, error: formatted.error || 'تعذر إتمام طلب الذكاء الاصطناعي عبر Gemini.' });
