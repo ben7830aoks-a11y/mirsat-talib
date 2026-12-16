@@ -703,9 +703,9 @@ app.post('/api/ai-proxy', requireFirebaseAuth, aiRateLimiter, async (req, res) =
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
     if (typeof res.flushHeaders === 'function') res.flushHeaders();
-    res.write(': connected\\n\\n');
+    res.write(': connected\n\n');
     streamHeartbeat = setInterval(() => {
-      if (!res.writableEnded && !res.destroyed) res.write(': keep-alive\\n\\n');
+      if (!res.writableEnded && !res.destroyed) res.write(': keep-alive\n\n');
     }, 15000);
     const stopHeartbeat = () => {
       if (streamHeartbeat) { clearInterval(streamHeartbeat); streamHeartbeat = null; }
@@ -810,6 +810,10 @@ app.post('/api/ai-proxy', requireFirebaseAuth, aiRateLimiter, async (req, res) =
   }
 
   if (streamHeartbeat) { clearInterval(streamHeartbeat); streamHeartbeat = null; }
+  if (isStreamingRequested) {
+    try { res.write(`data: ${JSON.stringify({ error: (formatAiError(nvidiaErr).error || 'تعذر إتمام طلب الذكاء الاصطناعي.') })}\n\n`); res.end(); } catch (_) {}
+    return;
+  }
   const formattedNvidia = formatAiError(nvidiaErr);
   return res.status(formattedNvidia.status).json({
     code: formattedNvidia.code,
