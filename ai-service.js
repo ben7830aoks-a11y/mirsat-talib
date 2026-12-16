@@ -279,7 +279,7 @@
         }
 
         let headers = await buildAiAuthHeaders(false);
-        const timeoutMs = Number(options.timeoutMs) || 35000;
+        const timeoutMs = Number(options.timeoutMs) || 120000;
 
         try {
             if (hasAuthProvider() && !headers['Authorization']) {
