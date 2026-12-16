@@ -588,9 +588,8 @@ async function callGeminiFallback({ prompt, systemPrompt, history, images, strea
   };
 
   if (stream && res) {
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
-    res.setHeader('Connection', 'keep-alive');
+    // SSE headers and keep-alive are initialized once by startStreamKeepAlive()
+    // in /api/ai-proxy before Gemini generation begins.
 
     const streamResponse = await ai.models.generateContentStream({
       model,
