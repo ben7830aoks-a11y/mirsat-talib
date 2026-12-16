@@ -219,26 +219,44 @@
                 const decoder = new TextDecoder();
                 let buffer = '';
                 let fullText = '';
+                let streamError = null;
+                const consumeSseLine = (line) => {
+                    const trimmed = line.trim();
+                    // SSE comments are keep-alive heartbeats, not response data.
+                    if (!trimmed || trimmed.startsWith(':') || !trimmed.startsWith('data:')) return;
+                    const dataStr = trimmed.slice(5).trim();
+                    if (!dataStr || dataStr === '[DONE]') return;
+                    try {
+                        const parsed = JSON.parse(dataStr);
+                        if (parsed && parsed.error) {
+                            streamError = new Error(String(parsed.error));
+                            streamError.code = parsed.code || 'AI_STREAM_ERROR';
+                            streamError.status = Number(parsed.status) || 502;
+                            return;
+                        }
+                        if (parsed && typeof parsed.text === 'string' && parsed.text) {
+                            fullText += parsed.text;
+                            onChunk(parsed.text, fullText);
+                        }
+                    } catch (_) {
+                        // Ignore malformed/unknown SSE frames without discarding valid chunks.
+                    }
+                };
                 while (true) {
                     const { done, value } = await reader.read();
                     if (done) break;
                     buffer += decoder.decode(value, { stream: true });
                     const lines = buffer.split('\n');
                     buffer = lines.pop() || '';
-                    for (const line of lines) {
-                        const trimmed = line.trim();
-                        if (!trimmed.startsWith('data:')) continue;
-                        const dataStr = trimmed.slice(5).trim();
-                        if (dataStr === '[DONE]') continue;
-                        try {
-                            const parsed = JSON.parse(dataStr);
-                            if (parsed.text) {
-                                fullText += parsed.text;
-                                onChunk(parsed.text, fullText);
-                            }
-                        } catch (_) {}
+                    for (const line of lines) consumeSseLine(line);
+                    if (streamError) {
+                        try { await reader.cancel(); } catch (_) {}
+                        throw streamError;
                     }
                 }
+                buffer += decoder.decode();
+                if (buffer.trim()) consumeSseLine(buffer);
+                if (streamError) throw streamError;
                 return {
                     ok: true,
                     status: 200,
