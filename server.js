@@ -580,7 +580,7 @@ async function callGeminiFallback({ prompt, systemPrompt, history, images, strea
   }
   contents.push({ role: 'user', parts: userParts });
 
-  const model = process.env.AI_MODEL || 'gemini-2.5-flash-lite';
+  const model = 'gemini-3.5-flash-lite';
   const config = {
     systemInstruction: systemPrompt,
     maxOutputTokens: 2500,
@@ -672,7 +672,7 @@ app.get('/api/ai-status', (req, res) => {
     hasNvidia,
     hasGemini,
     primary: 'gemini',
-    model: process.env.AI_MODEL || 'gemini-2.5-flash-lite',
+    model: 'gemini-3.5-flash-lite',
     imageAnalysis: hasNvidia ? 'nvidia' : 'gemini-fallback',
     grading: hasNvidia ? 'nvidia-primary-gemini-fallback' : 'gemini'
   });
