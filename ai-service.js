@@ -141,13 +141,15 @@
         }
         if (
             code === 'MISSING_API_KEY' ||
-            status === 503 ||
-            /MISSING_API_KEY|Neither NVIDIA_API_KEY|غير مفعّل|لم يتم العثور على مفتاح|غير مضبوط/i.test(msg)
+            /MISSING_API_KEY|GEMINI_API_KEY is not configured|مفتاح Gemini غير مضبوط/i.test(msg)
         ) {
-            return 'محرك الذكاء الاصطناعي غير مفعّل حالياً على الخادم. يرجى إضافة مفتاح NVIDIA_API_KEY أو GEMINI_API_KEY في إعدادات البيئة (Secrets).';
+            return 'مفتاح Gemini غير مضبوط على الخادم. تحقق من GEMINI_API_KEY في إعدادات Render.';
         }
-        if (code === 'INVALID_API_KEY' || /API_KEY_INVALID|Invalid API key|مفتاح NVIDIA API غير صالح/i.test(msg)) {
-            return 'مفتاح مزود الذكاء الاصطناعي على الخادم غير صالح أو غير معتمد. يرجى التحقق من إعدادات البيئة في الخادم.';
+        if (status === 503) {
+            return 'خدمة Gemini غير متاحة مؤقتاً (503). المفتاح موجود بحسب إعدادات الخادم، لكن مزود الخدمة لم يقبل الطلب أو لم يتمكن من معالجته.';
+        }
+        if (code === 'INVALID_API_KEY' || /API_KEY_INVALID|Invalid API key/i.test(msg)) {
+            return 'مفتاح Gemini غير صالح أو غير معتمد. تحقق من صلاحية GEMINI_API_KEY في إعدادات Render.';
         }
         if (
             status === 401 ||
