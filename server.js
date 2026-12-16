@@ -419,69 +419,57 @@ function buildSystemPrompt(taskProfileKey, customInstruction) {
   return parts.join('\n\n');
 }
 
-async function callNvidiaSingleModel({ modelId, messages, profile, apiKey, withThinkingKwargs }) {
+async function callNvidiaSingleModel({ modelId, messages, profile, apiKey, withThinkingKwargs, onChunk }) {
   const payload = {
-    model: modelId,
-    messages,
-    temperature: profile.temperature,
-    top_p: profile.top_p,
-    max_tokens: profile.max_tokens
+    model: modelId, messages, temperature: profile.temperature,
+    top_p: profile.top_p, max_tokens: profile.max_tokens,
+    ...(typeof onChunk === 'function' ? { stream: true } : {})
   };
-  if (withThinkingKwargs && typeof profile.deepReasoning === 'boolean') {
-    payload.chat_template_kwargs = { enable_thinking: profile.deepReasoning };
-  }
-
+  if (withThinkingKwargs && typeof profile.deepReasoning === 'boolean') payload.chat_template_kwargs = { enable_thinking: profile.deepReasoning };
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 35000);
-
   try {
     const response = await fetch(NVIDIA_ENDPOINT, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
-        'Accept': 'application/json'
-      },
-      body: JSON.stringify(payload),
-      signal: controller.signal
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}`, 'Accept': typeof onChunk === 'function' ? 'text/event-stream' : 'application/json' },
+      body: JSON.stringify(payload), signal: controller.signal
     });
-    clearTimeout(timeoutId);
-
     if (!response.ok) {
       const errBody = await response.text().catch(() => '');
       const errObj = new Error(`NVIDIA NIM (${modelId}) returned ${response.status}: ${errBody.slice(0, 300)}`);
-      errObj.status = response.status;
-      errObj.isNvidiaError = true;
-      throw errObj;
+      errObj.status = response.status; errObj.isNvidiaError = true; throw errObj;
     }
-
-    const data = await response.json().catch(() => null);
-    if (!data || typeof data !== 'object') {
-      const parseErr = new Error(`NVIDIA NIM (${modelId}) returned non-JSON response`);
-      parseErr.status = 502;
-      parseErr.code = 'UPSTREAM_NON_JSON';
-      throw parseErr;
+    let text = '';
+    if (typeof onChunk === 'function' && response.body && typeof response.body.getReader === 'function') {
+      const reader = response.body.getReader(), decoder = new TextDecoder();
+      let buffer = '';
+      const consume = (line) => {
+        const lineText = line.trim();
+        if (!lineText.startsWith('data:')) return;
+        const data = lineText.slice(5).trim();
+        if (!data || data === '[DONE]') return;
+        let parsed; try { parsed = JSON.parse(data); } catch (_) { return; }
+        const delta = parsed && parsed.choices && parsed.choices[0] && parsed.choices[0].delta;
+        const piece = String(delta && delta.content || '');
+        if (piece) { text += piece; onChunk(piece, text); }
+      };
+      while (true) {
+        const part = await reader.read(); if (part.done) break;
+        buffer += decoder.decode(part.value, { stream: true });
+        const lines = buffer.split('\n'); buffer = lines.pop() || '';
+        for (const line of lines) consume(line);
+      }
+      buffer += decoder.decode(); if (buffer.trim()) consume(buffer);
+    } else {
+      const data = await response.json().catch(() => null);
+      if (!data || typeof data !== 'object') { const e = new Error('NVIDIA response was not JSON'); e.status = 502; e.code = 'UPSTREAM_NON_JSON'; throw e; }
+      text = String(data?.choices?.[0]?.message?.content || '').trim();
     }
-    const rawMsg = data?.choices?.[0]?.message || {};
-    const text = String(rawMsg.content || '').trim();
-    if (!text) {
-      const emptyErr = new Error(`NVIDIA NIM (${modelId}) returned empty completion text`);
-      emptyErr.status = 502;
-      emptyErr.code = 'EMPTY_COMPLETION';
-      throw emptyErr;
-    }
-
-    return {
-      text,
-      provider: 'nvidia-nemotron-3-ultra',
-      model: modelId
-    };
-  } finally {
-    clearTimeout(timeoutId);
-  }
+    if (!text.trim()) { const e = new Error('NVIDIA returned empty completion text'); e.status = 502; e.code = 'EMPTY_COMPLETION'; throw e; }
+    return { text: text.trim(), provider: 'nvidia-nemotron-3-ultra', model: modelId };
+  } finally { clearTimeout(timeoutId); }
 }
-
-async function callNvidiaNemotron({ prompt, systemPrompt, taskProfile, history, images, apiKey }) {
+async function callNvidiaNemotron({ prompt, systemPrompt, taskProfile, history, images, apiKey, onChunk }) {
   const profile = TASK_PROFILES[taskProfile] || TASK_PROFILES.teacher_assistant;
   const messages = [];
 
@@ -529,7 +517,8 @@ async function callNvidiaNemotron({ prompt, systemPrompt, taskProfile, history, 
         messages,
         profile,
         apiKey,
-        withThinkingKwargs: !hasImages || modelId.startsWith('nvidia/')
+        withThinkingKwargs: !hasImages || modelId.startsWith('nvidia/'),
+        onChunk
       });
     } catch (err) {
       lastErr = err;
@@ -543,7 +532,8 @@ async function callNvidiaNemotron({ prompt, systemPrompt, taskProfile, history, 
             messages,
             profile,
             apiKey,
-            withThinkingKwargs: false
+            withThinkingKwargs: false,
+            onChunk
           });
         } catch (retryErr) {
           lastErr = retryErr;
@@ -704,6 +694,17 @@ app.post('/api/ai-proxy', requireFirebaseAuth, aiRateLimiter, async (req, res) =
   const history = Array.isArray(req.body && req.body.history) ? req.body.history.slice(-12) : [];
   const nvidiaKey = getNvidiaApiKey();
   const geminiConfigured = Boolean(process.env.GEMINI_API_KEY);
+  const isStreamingRequested = String(req.headers.accept || '').includes('text/event-stream');
+  let nvidiaStreamStarted = false;
+  const sendNvidiaChunk = isStreamingRequested ? (chunkText) => {
+    if (!nvidiaStreamStarted) {
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      nvidiaStreamStarted = true;
+    }
+    res.write(`data: ${JSON.stringify({ text: chunkText })}\n\n`);
+  } : undefined;
 
   if (!nvidiaKey && !geminiConfigured) {
     console.warn('[ai-service] Neither NVIDIA_API_KEY nor GEMINI_API_KEY is configured on the server.');
@@ -723,8 +724,17 @@ app.post('/api/ai-proxy', requireFirebaseAuth, aiRateLimiter, async (req, res) =
         taskProfile,
         history,
         images,
-        apiKey: nvidiaKey
+        apiKey: nvidiaKey,
+        onChunk: sendNvidiaChunk
       });
+      if (isStreamingRequested) {
+        if (!nvidiaStreamStarted) {
+          res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache, no-transform');
+        }
+        res.write('data: [DONE]\n\n');
+        return res.end();
+      }
       return res.json({
         ok: true,
         text: result.text,
@@ -733,6 +743,10 @@ app.post('/api/ai-proxy', requireFirebaseAuth, aiRateLimiter, async (req, res) =
         taskProfile
       });
     } catch (err) {
+      if (nvidiaStreamStarted) {
+        try { res.write(`data: ${JSON.stringify({ error: 'تعذر إكمال البث من نموذج الذكاء الاصطناعي.' })}\n\n`); res.end(); } catch (_) {}
+        return;
+      }
       nvidiaErr = err;
       console.warn('[ai-service: nvidia-fallback]', err && err.message ? err.message : err);
       if ((err.status === 401 || err.status === 403) && !geminiConfigured) {
@@ -747,7 +761,6 @@ app.post('/api/ai-proxy', requireFirebaseAuth, aiRateLimiter, async (req, res) =
   }
 
   // 2. Secondary Engine: Gemini Fallback (only when GEMINI_API_KEY is configured)
-  const isStreamingRequested = req.headers.accept && req.headers.accept.includes('text/event-stream');
   if (geminiConfigured) {
     try {
       const result = await callGeminiFallback({
