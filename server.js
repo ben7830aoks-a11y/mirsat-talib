@@ -669,11 +669,13 @@ app.get('/api/ai-status', (req, res) => {
   const hasGemini = Boolean(process.env.GEMINI_API_KEY);
   res.json({
     ok: true,
-    configured: hasNvidia || hasGemini,
+    configured: hasGemini || hasNvidia,
     hasNvidia,
     hasGemini,
-    primary: 'nvidia-nemotron-3-ultra',
-    model: NVIDIA_MODEL_ID
+    primary: 'gemini',
+    model: process.env.AI_MODEL || 'gemini-2.5-flash-lite',
+    imageAnalysis: hasNvidia ? 'nvidia' : 'gemini-fallback',
+    grading: hasNvidia ? 'nvidia-primary-gemini-fallback' : 'gemini'
   });
 });
 
@@ -714,6 +716,7 @@ app.post('/api/ai-proxy', requireFirebaseAuth, aiRateLimiter, async (req, res) =
   };
 
   if (!geminiConfigured) {
+    console.error('[ai-proxy] GEMINI_API_KEY is not configured; text generation cannot start.');
     return res.status(503).json({ code: 'MISSING_API_KEY', error: 'مفتاح Gemini غير مضبوط على الخادم. يرجى إضافة GEMINI_API_KEY في إعدادات البيئة.' });
   }
   if (isStreamingRequested) startStreamKeepAlive();
@@ -924,7 +927,7 @@ ${teacherId ? '- معرّف الأستاذ المصحح: ' + teacherId : ''}
     }
   ];
 
-  const model = process.env.AI_MODEL || 'gemini-4-hydrogen';
+  const model = process.env.AI_MODEL || 'gemini-2.5-flash-lite';
   try {
     const response = await ai.models.generateContent({
       model,
