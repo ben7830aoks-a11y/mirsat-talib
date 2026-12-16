@@ -695,7 +695,6 @@ app.post('/api/ai-proxy', requireFirebaseAuth, aiRateLimiter, async (req, res) =
   const nvidiaKey = getNvidiaApiKey();
   const geminiConfigured = Boolean(process.env.GEMINI_API_KEY);
   const isStreamingRequested = String(req.headers.accept || '').includes('text/event-stream');
-  let nvidiaStreamStarted = false;
   let streamHeartbeat = null;
   const startStreamKeepAlive = () => {
     if (!isStreamingRequested || streamHeartbeat) return;
@@ -713,112 +712,42 @@ app.post('/api/ai-proxy', requireFirebaseAuth, aiRateLimiter, async (req, res) =
     res.once('close', stopHeartbeat);
     res.once('finish', stopHeartbeat);
   };
-  const sendNvidiaChunk = isStreamingRequested ? (chunkText) => {
-    if (!nvidiaStreamStarted) {
-      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-cache, no-transform');
-      res.setHeader('Connection', 'keep-alive');
-      nvidiaStreamStarted = true;
-    }
-    res.write(`data: ${JSON.stringify({ text: chunkText })}\n\n`);
-  } : undefined;
 
-  if (!nvidiaKey && !geminiConfigured) {
-    console.warn('[ai-service] Neither NVIDIA_API_KEY nor GEMINI_API_KEY is configured on the server.');
-    return res.status(503).json({
-      code: 'MISSING_API_KEY',
-      error: 'محرك الذكاء الاصطناعي غير مفعّل حالياً على الخادم. يرجى إضافة مفتاح NVIDIA_API_KEY أو GEMINI_API_KEY في متغيرات البيئة (Secrets).'
-    });
+  if (!geminiConfigured) {
+    return res.status(503).json({ code: 'MISSING_API_KEY', error: 'مفتاح Gemini غير مضبوط على الخادم. يرجى إضافة GEMINI_API_KEY في إعدادات البيئة.' });
   }
-
   if (isStreamingRequested) startStreamKeepAlive();
 
-  // 1. Primary Engine: NVIDIA Nemotron 3 Ultra
-  let nvidiaErr = null;
-  if (nvidiaKey) {
-    try {
-      const result = await callNvidiaNemotron({
-        prompt,
-        systemPrompt,
-        taskProfile,
-        history,
-        images,
-        apiKey: nvidiaKey,
-        onChunk: sendNvidiaChunk
-      });
-      if (isStreamingRequested) {
-        res.write('data: [DONE]\n\n');
-        return res.end();
-      }
-      return res.json({
-        ok: true,
-        text: result.text,
-        provider: result.provider,
-        model: result.model,
-        taskProfile
-      });
-    } catch (err) {
-      if (nvidiaStreamStarted) {
-        try { res.write(`data: ${JSON.stringify({ error: 'تعذر إكمال البث من نموذج الذكاء الاصطناعي.' })}\n\n`); res.end(); } catch (_) {}
-        return;
-      }
-      nvidiaErr = err;
-      console.warn('[ai-service: nvidia-fallback]', err && err.message ? err.message : err);
-      if ((err.status === 401 || err.status === 403) && !geminiConfigured) {
-        return res.status(401).json({
-          code: 'INVALID_API_KEY',
-          error: 'مفتاح NVIDIA API غير صالح أو غير مصرح به. يرجى التحقق من المفتاح في الإعدادات.'
+  try {
+    let finalPrompt = prompt;
+    let geminiImages = images;
+    // NVIDIA is used only to read images. Gemini always creates the final answer.
+    if (images.length && nvidiaKey) {
+      try {
+        const visionResult = await callNvidiaNemotron({
+          prompt: 'اقرأ الصور المرفقة بدقة واستخرج النصوص والمعادلات والعناصر المهمة ووصف محتواها فقط. لا تجب عن سؤال المستخدم ولا تقدم حلاً نهائياً. إذا كان النص غير واضح فاذكر ذلك بوضوح.',
+          systemPrompt: 'أنت محرك استخراج وقراءة صور فقط. أخرج وصفاً منظماً ودقيقاً لما يظهر في الصور دون حل السؤال.',
+          taskProfile: 'teacher_assistant', history: [], images, apiKey: nvidiaKey
         });
+        finalPrompt = prompt + '\n\nنتيجة قراءة الصور بواسطة محرك الرؤية:\n' + visionResult.text + '\n\nاعتمد على قراءة الصور أعلاه لصياغة إجابتك النهائية، وصحح أي استنتاج غير مؤكد بوضوح.';
+        geminiImages = [];
+      } catch (visionErr) {
+        console.warn('[ai-proxy: nvidia-image-reading]', visionErr && visionErr.message ? visionErr.message : visionErr);
       }
     }
-  } else {
-    console.info('[ai-service] NVIDIA_API_KEY not configured, falling back to secondary Gemini model.');
-  }
-
-  // 2. Secondary Engine: Gemini Fallback (only when GEMINI_API_KEY is configured)
-  if (geminiConfigured) {
-    try {
-      const result = await callGeminiFallback({
-        prompt,
-        systemPrompt,
-        history,
-        images,
-        stream: isStreamingRequested,
-        res: isStreamingRequested ? res : undefined
-      });
-      if (isStreamingRequested) return;
-      return res.json({
-        ok: true,
-        text: result.text,
-        provider: result.provider,
-        model: result.model,
-        taskProfile,
-        notice: !nvidiaKey ? 'يعمل بالمزود الاحتياطي (NVIDIA_API_KEY غير مضبوط)' : 'تم الانتقال تلقائياً للمزود الاحتياطي'
-      });
-    } catch (fallbackErr) {
-      if (isStreamingRequested) {
-        try { res.write(`data: ${JSON.stringify({ error: fallbackErr.message || 'Stream error' })}\n\n`); res.end(); } catch (_) {}
-        return;
-      }
-      console.warn('[ai-service: all providers failed]', fallbackErr && fallbackErr.message ? fallbackErr.message : fallbackErr);
-      const formatted = formatAiError(fallbackErr);
-      return res.status(formatted.status).json({
-        code: formatted.code,
-        error: formatted.error || 'تعذر إتمام طلب الذكاء الاصطناعي حالياً من المزودين.'
-      });
+    const result = await callGeminiFallback({ prompt: finalPrompt, systemPrompt, history, images: geminiImages, stream: isStreamingRequested, res: isStreamingRequested ? res : undefined });
+    if (isStreamingRequested) return;
+    return res.json({ ok: true, text: result.text, provider: 'gemini', model: result.model, taskProfile });
+  } catch (err) {
+    if (streamHeartbeat) { clearInterval(streamHeartbeat); streamHeartbeat = null; }
+    console.error('[ai-proxy: gemini-primary]', err && err.message ? err.message : err);
+    const formatted = formatAiError(err);
+    if (isStreamingRequested) {
+      try { res.write('data: ' + JSON.stringify({ error: formatted.error || 'تعذر إكمال الإجابة عبر Gemini.' }) + '\n\n'); res.end(); } catch (_) {}
+      return;
     }
+    return res.status(formatted.status).json({ code: formatted.code, error: formatted.error || 'تعذر إتمام طلب الذكاء الاصطناعي عبر Gemini.' });
   }
-
-  if (streamHeartbeat) { clearInterval(streamHeartbeat); streamHeartbeat = null; }
-  if (isStreamingRequested) {
-    try { res.write(`data: ${JSON.stringify({ error: (formatAiError(nvidiaErr).error || 'تعذر إتمام طلب الذكاء الاصطناعي.') })}\n\n`); res.end(); } catch (_) {}
-    return;
-  }
-  const formattedNvidia = formatAiError(nvidiaErr);
-  return res.status(formattedNvidia.status).json({
-    code: formattedNvidia.code,
-    error: formattedNvidia.error
-  });
 });
 
 // Dedicated AI exam & test paper grading with error breakdown and visual coordinates
@@ -1054,10 +983,9 @@ app.post('/api/ai-video-assist', requireFirebaseAuth, aiRateLimiter, async (req,
     currentDuration
   });
 
-  const nvidiaKey = getNvidiaApiKey();
   const ai = getAiClient();
 
-  if (!nvidiaKey && !ai) {
+  if (!ai) {
     return res.json({
       ok: true,
       provider: 'heuristic-local',
@@ -1067,7 +995,7 @@ app.post('/api/ai-video-assist', requireFirebaseAuth, aiRateLimiter, async (req,
     });
   }
 
-  const promptText = `أنت مخرج ومحرر وسائط تعليمية أكاديمية ذكي لمنصة «مرساة طالب»، وتعمل بمحرك NVIDIA NIM (Nemotron).
+  const promptText = `أنت مخرج ومحرر وسائط تعليمية أكاديمية ذكي لمنصة «مرساة طالب».
 مهمتك تحسين إخراج وتنسيق مشروع الفيديو التقديمي القائم على الصور المعطاة:
 بيانات المشروع:
 - عنوان المشروع الحالي: ${currentTitle || 'مشروع غير معنون'}
@@ -1103,31 +1031,8 @@ ${slidesMeta.map(s => `  ${s.index}. [${s.name}]: ${s.currentCaption || 'بدو�
   "summary": "تم تحسين العناوين وتنسيق الانتقالات والحركات لتناسب العرض الأكاديمي."
 }`;
 
-  // 1. Primary Engine: NVIDIA Nemotron
-  if (nvidiaKey) {
-    try {
-      const nResult = await callNvidiaNemotron({
-        prompt: promptText,
-        systemPrompt: 'أنت مخرج وسائط أكاديمية ذكي. أجب دائماً بصيغة JSON خالصة وصحيحة فقط وفق المعطيات.',
-        taskProfile: 'teacher_assistant',
-        apiKey: nvidiaKey
-      });
-      const parsed = extractAiJsonObject(nResult.text);
-      if (parsed && typeof parsed === 'object') {
-        const normalized = normalizeVideoAssistResult(parsed, fallbackResult, slidesMeta.length);
-        return res.json({
-          ok: true,
-          provider: 'nvidia-nemotron',
-          model: nResult.model || NVIDIA_MODEL_ID,
-          ...normalized
-        });
-      }
-    } catch (nvidiaErr) {
-      console.warn('[ai-video-assist: nvidia-fallback]', nvidiaErr && nvidiaErr.message ? nvidiaErr.message : nvidiaErr);
-    }
-  }
-
-  // 2. Secondary Engine: Gemini Fallback
+  // Gemini is the sole generative engine for video assistance.
+  // Primary Engine: Gemini
   if (ai) {
     try {
       const response = await ai.models.generateContent({
@@ -1140,7 +1045,7 @@ ${slidesMeta.map(s => `  ${s.index}. [${s.name}]: ${s.currentCaption || 'بدو�
         const normalized = normalizeVideoAssistResult(parsed, fallbackResult, slidesMeta.length);
         return res.json({
           ok: true,
-          provider: 'gemini-fallback',
+          provider: 'gemini',
           model: process.env.AI_MODEL || 'gemini-4-hydrogen',
           ...normalized
         });
