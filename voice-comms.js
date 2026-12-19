@@ -1528,7 +1528,7 @@ ${lines.join('\n')}`;
     function mountDictationButton(inputEl, onTranscribed) {
         if (!inputEl || !inputEl.parentElement) return;
         const parent = inputEl.parentElement;
-        if (parent.querySelector('.vc-dictate-btn')) return;
+        if (parent.querySelector('.vc-dictate-btn, #aiMicBtn')) return;
 
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -1635,7 +1635,6 @@ ${lines.join('\n')}`;
 
     function boot() {
         initStudyRoomEnhancements();
-        mountDictationButton($('aiChatInput'));
         mountDictationButton($('botMiniInput'));
         window.addEventListener('ssp:auth-changed', (e) => {
             const nextUid = e && e.detail ? String(e.detail.uid || '') : me().uid;
