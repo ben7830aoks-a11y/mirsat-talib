@@ -1,4 +1,4 @@
-const CACHE_NAME = 'student-platform-pwa-v4';
+const CACHE_NAME = 'student-platform-pwa-v5';
 const CACHE_PREFIX = 'student-platform-pwa-';
 const CORE_ASSETS = [
   './', './index.html', './manifest.json', './favicon.ico', './icon-192.png', './icon-512.png'

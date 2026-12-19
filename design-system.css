@@ -4904,6 +4904,9 @@ body:has(#section-aiAssistant:not(.hidden)) .main-area {
     border-color: #2563eb;
     box-shadow: 0 6px 22px rgba(37, 99, 235, 0.14);
 }
+.ai-pill-composer .vc-dictate-btn {
+    display: none !important;
+}
 
 .ai-pill-icon-btn {
     flex: 0 0 auto;
