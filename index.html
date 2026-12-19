@@ -2368,42 +2368,91 @@
 
             <!-- قسم المساعد الذكي AI -->
             <div id="section-aiAssistant" class="main-section hidden">
-                <div class="card">
-                    <h3 id="aiTitle">🤖 المساعد الأكاديمي الذكي AI</h3>
-                    <p style="font-size:13px; color:#64748b; margin-bottom:12px;">اسألني عن ملاحظاتك، مهامك، معدلك، أو ارفق صوراً للتحليل والشرح، أو علّمني معلومات جديدة وسأتذكرها!</p>
+                <div class="ai-fs-shell">
+                    <header class="ai-fs-header" dir="ltr">
+                        <button type="button" id="aiBackBtn" class="ai-fs-hdr-btn" onclick="goBackFromAiAssistant()" title="رجوع" aria-label="رجوع">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+                        </button>
+                        <div class="ai-fs-title-pill" dir="rtl">
+                            <h3 id="aiTitle">المساعد الأكاديمي الذكي AI</h3>
+                        </div>
+                        <button type="button" id="aiNewChatBtn" class="ai-fs-hdr-btn" onclick="startNewAiChat()" title="محادثة جديدة" aria-label="محادثة جديدة">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                        </button>
+                    </header>
 
-                    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; align-items:center;">
-                        <button type="button" class="copy-mini-btn" onclick="aiSummarizeActiveNote()">📝 لخّص ملاحظتي الحالية</button>
-                        <button type="button" class="copy-mini-btn" onclick="aiExtractKeyPoints()">🎯 استخرج النقاط الرئيسية</button>
-                        <button type="button" class="copy-mini-btn" onclick="aiGenerateQuizFromNotes()">❓ اختبرني من ملاحظاتي</button>
-                        <button type="button" class="copy-mini-btn" onclick="aiReviewTasksAndGpa()">📊 حلل مهامي ومعدلي</button>
-                        <button type="button" class="copy-mini-btn" style="border-color:#a78bfa; color:#0f172a;" onclick="toggleAiMemoryDrawer()">🧠 ذاكرة AI (<span id="aiMemoryCountBadge">0</span>)</button>
-                    </div>
-
-                    <div id="aiMemoryDrawer" class="ai-lab-box hidden" style="margin-top:0; margin-bottom:12px; border-color:#a78bfa;">
+                    <div id="aiMemoryDrawer" class="ai-lab-box hidden" style="margin:8px 12px 0; border-color:#a78bfa;">
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:6px;">
-                            <strong style="color:#7552fa; font-size:13px;">🧠 المعلومات التي علّمتها للذكاء الاصطناعي (يحفظها ويعتمد عليها في ردوده)</strong>
+                            <strong style="color:#7552fa; font-size:13px;">🧠 المعلومات التي علّمتها للذكاء الاصطناعي</strong>
                             <button type="button" onclick="clearAiMemoryBank()" style="background:#ef4444; color:#fff; border:none; padding:4px 9px; border-radius:6px; cursor:pointer; font-size:11px;">مسح الذاكرة</button>
                         </div>
                         <div style="display:flex; gap:6px; margin-bottom:8px;">
-                            <input type="text" id="aiDirectFactInput" placeholder="أعطِه معلومة ليحفظها (مثال: تخصصي إعلام آلي / الامتحان يوم الأحد)..." style="flex:1; padding:8px 10px; background:var(--card-bg); color:#0f172a; border:1px solid var(--border); border-radius:7px; font-size:12px;" onkeypress="if(event.key==='Enter') saveDirectFactToAiMemory()">
-                            <button type="button" onclick="saveDirectFactToAiMemory()" style="background:#8b5cf6; color:#fff; border:none; padding:8px 12px; border-radius:7px; cursor:pointer; font-size:12px; font-weight:bold;">💾 حفظ المعلومة</button>
+                            <input type="text" id="aiDirectFactInput" placeholder="أعطِه معلومة ليحفظها..." style="flex:1; padding:8px 10px; background:var(--card-bg); color:#0f172a; border:1px solid var(--border); border-radius:7px; font-size:12px;" onkeypress="if(event.key==='Enter') saveDirectFactToAiMemory()">
+                            <button type="button" onclick="saveDirectFactToAiMemory()" style="background:#8b5cf6; color:#fff; border:none; padding:8px 12px; border-radius:7px; cursor:pointer; font-size:12px; font-weight:bold;">حفظ</button>
                         </div>
                         <div id="aiMemoryListContainer" style="max-height:130px; overflow-y:auto; font-size:12px;"></div>
                     </div>
 
-                    <div id="aiChatMessages" class="chat-box-messages" aria-live="polite"></div>
+                    <div id="aiChatMessages" class="chat-box-messages ai-fs-messages" aria-live="polite"></div>
 
-                    <div class="ai-chat-input-wrapper" style="margin-bottom:14px;">
-                        <div id="aiChatPreviewsContainer" class="hidden" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px; padding:6px; background:var(--bg-dark); border:1px solid var(--border); border-radius:8px;"></div>
-                        <div class="row-flex" style="margin-bottom:0; align-items:center; gap:8px;">
-                            <input type="file" id="aiChatImageFileInput" accept="image/*" multiple hidden onchange="handleAiChatImagesSelected(event)">
-                            <button type="button" class="copy-mini-btn" onclick="document.getElementById('aiChatImageFileInput')?.click()" title="إضافة صور للمساعد الذكي" style="min-height:44px; padding:0 12px; font-weight:bold;">📎 إضافة صور</button>
-                            <input type="text" id="aiChatInput" aria-label="سؤالك للمساعد الذكي" placeholder="اكتب سؤالك أو ارفق صورة للشرح..." style="flex:1; min-height:44px; padding:10px 12px; background:var(--bg-dark); border:1px solid var(--border); color:#0f172a; border-radius:10px; font-size:14px;" onkeypress="if(event.key==='Enter') sendAiMessage()">
-                            <button type="button" id="aiSendBtn" class="btn" onclick="sendAiMessage()" title="إرسال" aria-label="إرسال" style="width:auto; min-height:44px; display:inline-flex; align-items:center; gap:6px; background:var(--accent); color:#ffffff; font-weight:bold;"><span>إرسال</span><svg class="ds-svg-icon" viewBox="0 0 24 24" style="width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.5;"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
+                    <div class="ai-fs-composer-wrap">
+                        <div id="aiChatPreviewsContainer" class="ai-fs-previews hidden"></div>
+
+                        <div id="aiPlusBackdrop" class="ai-plus-backdrop hidden" onclick="toggleAiPlusMenu(false)"></div>
+                        <div id="aiPlusPopover" class="ai-plus-popover hidden" role="menu" aria-label="خيارات سريعة وإرفاق صور" dir="rtl">
+                            <button type="button" class="ai-plus-item" role="menuitem" onclick="runAiPlusAction('images')">
+                                <span class="ai-plus-item-ico" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                                </span>
+                                <span>إدراج صور</span>
+                            </button>
+                            <button type="button" class="ai-plus-item" role="menuitem" onclick="runAiPlusAction('summarize')">
+                                <span class="ai-plus-item-ico" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+                                </span>
+                                <span>تلخيص الملاحظة</span>
+                            </button>
+                            <button type="button" class="ai-plus-item" role="menuitem" onclick="runAiPlusAction('keypoints')">
+                                <span class="ai-plus-item-ico" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>
+                                </span>
+                                <span>استخراج النقاط الرئيسية</span>
+                            </button>
+                            <button type="button" class="ai-plus-item" role="menuitem" onclick="runAiPlusAction('quiz')">
+                                <span class="ai-plus-item-ico" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                                </span>
+                                <span>اختبرني من ملاحظاتي</span>
+                            </button>
+                            <button type="button" class="ai-plus-item" role="menuitem" onclick="runAiPlusAction('plan')">
+                                <span class="ai-plus-item-ico" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                                </span>
+                                <span>خطة مراجعة</span>
+                            </button>
+                            <button type="button" class="ai-plus-item" role="menuitem" onclick="runAiPlusAction('gpa')">
+                                <span class="ai-plus-item-ico" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                                </span>
+                                <span>تحليل مهامي ومعدلي</span>
+                            </button>
+                        </div>
+
+                        <input type="file" id="aiChatImageFileInput" accept="image/*" multiple hidden onchange="handleAiChatImagesSelected(event)">
+
+                        <div class="ai-pill-composer" dir="rtl">
+                            <button type="button" id="aiPlusBtn" class="ai-pill-icon-btn" onclick="toggleAiPlusMenu()" title="إرفاق صور وخيارات سريعة" aria-label="إرفاق صور وخيارات سريعة" aria-haspopup="menu" aria-expanded="false" aria-controls="aiPlusPopover">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                            </button>
+                            <input type="text" id="aiChatInput" class="ai-pill-input" aria-label="اسأل المساعد الأكاديمي" placeholder="اسأل المساعد الأكاديمي..." autocomplete="off" onkeypress="if(event.key==='Enter') sendAiMessage()">
+                            <button type="button" id="aiMicBtn" class="ai-pill-icon-btn" onclick="toggleAiVoiceInput()" title="إدخال صوتي" aria-label="إدخال صوتي" aria-pressed="false">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>
+                            </button>
+                            <button type="button" id="aiSendBtn" class="ai-pill-send-btn" onclick="sendAiMessage()" title="إرسال" aria-label="إرسال" disabled>
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+                            </button>
                         </div>
                     </div>
-
                 </div>
             </div>
         </main>

@@ -439,6 +439,7 @@ function renderAiChatPreviews() {
     if (!aiChatAttachedImages.length) {
         container.classList.add("hidden");
         container.innerHTML = "";
+        if (typeof window.syncAiSendButtonState === "function") window.syncAiSendButtonState();
         return;
     }
     container.classList.remove("hidden");
@@ -448,6 +449,7 @@ function renderAiChatPreviews() {
             <button type="button" onclick="removeAiChatImage(${idx})" style="position:absolute; top:2px; right:2px; background:rgba(239,68,68,0.9); color:#fff; border:none; width:20px; height:20px; border-radius:50%; font-size:10px; cursor:pointer; display:flex; align-items:center; justify-content:center;" title="إزالة الصورة">✕</button>
         </div>
     `).join("");
+    if (typeof window.syncAiSendButtonState === "function") window.syncAiSendButtonState();
 }
 
 function sendConvertedTextToAiInput() {

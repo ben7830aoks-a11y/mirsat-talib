@@ -463,6 +463,12 @@
         window.updateMobileNavActive = updateMobileNavActive;
         function jumpToSection(sectionId, subTabId = null) { showMainSection(sectionId, document.getElementById(navBtnMap[sectionId])); if (sectionId === 'projects' && subTabId && subTabBtnMap[subTabId]) showSubTab(subTabId, document.getElementById(subTabBtnMap[subTabId])); window.scrollTo({ top: 0, behavior: 'smooth' }); }
         function showMainSection(sectionId, btnEl) {
+            const wasInHub = document.body.classList.contains('in-hub-view') || document.body.classList.contains('in-hub-home');
+            const prevSec = typeof activeSectionId !== 'undefined' ? activeSectionId : '';
+            if (sectionId === 'aiAssistant' && prevSec !== 'aiAssistant') {
+                window.__sspCameFromHub = wasInHub;
+                window.__sspPrevSectionId = prevSec || '';
+            }
             activeSectionId = sectionId;
             window.__sspUserNavigated = true;
             const hub = document.getElementById('appCategoryHub');
@@ -485,6 +491,8 @@
             }
             document.body.classList.toggle('in-study-room', sectionId === 'studyRoom');
             if (appScreen) appScreen.classList.toggle('in-study-room', sectionId === 'studyRoom');
+            document.body.classList.toggle('in-ai-view', sectionId === 'aiAssistant');
+            if (appScreen) appScreen.classList.toggle('in-ai-view', sectionId === 'aiAssistant');
             document.body.classList.toggle('in-profile-view', sectionId === 'profile');
 
             document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
@@ -503,8 +511,9 @@
                     window.syncAiOpponentUi(window.activeAiOpponentId || (typeof activeAiOpponentId !== 'undefined' ? activeAiOpponentId : '#3109'));
                 }
             }
-            if (sectionId === 'aiAssistant' && typeof updateAiLibrariesBadge === 'function') {
-                updateAiLibrariesBadge();
+            if (sectionId === 'aiAssistant') {
+                if (typeof updateAiLibrariesBadge === 'function') updateAiLibrariesBadge();
+                if (typeof window.syncAiSendButtonState === 'function') window.syncAiSendButtonState();
             }
             if (sectionId === 'projects' && activeSubTabId === 'calcGraph' && typeof mathChartInstance !== 'undefined' && mathChartInstance) {
                 setTimeout(() => mathChartInstance.resize(), 40);

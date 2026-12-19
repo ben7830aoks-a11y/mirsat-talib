@@ -17,29 +17,234 @@
     const box = () => document.getElementById('aiChatMessages');
     let isSending = false;
     let lastFailedQuery = '';
+    let activeRecognition = null;
+    let activeMediaRecorder = null;
+    let isRecordingVoice = false;
+
+    const SEND_ARROW_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>';
+    const SEND_SPIN_SVG = '<svg class="ai-spin-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke-dasharray="40" stroke-dashoffset="12"/></svg>';
+
+    function syncAiSendButtonState() {
+        const input = document.getElementById('aiChatInput');
+        const sendBtn = document.getElementById('aiSendBtn');
+        if (!sendBtn) return;
+        const hasText = Boolean(input && String(input.value || '').trim().length > 0);
+        const hasImages = typeof aiChatAttachedImages !== 'undefined' && Array.isArray(aiChatAttachedImages) && aiChatAttachedImages.length > 0;
+        const canSend = !isSending && (hasText || hasImages);
+        sendBtn.disabled = !canSend;
+        sendBtn.classList.toggle('is-ready', canSend);
+        sendBtn.classList.toggle('is-sending', isSending);
+        sendBtn.innerHTML = isSending ? SEND_SPIN_SVG : SEND_ARROW_SVG;
+        sendBtn.setAttribute('title', isSending ? 'جاري الإرسال...' : 'إرسال');
+        sendBtn.setAttribute('aria-label', isSending ? 'جاري الإرسال' : 'إرسال');
+    }
+    window.syncAiSendButtonState = syncAiSendButtonState;
+
+    function toggleAiPlusMenu(forceState) {
+        const pop = document.getElementById('aiPlusPopover');
+        const backdrop = document.getElementById('aiPlusBackdrop');
+        const btn = document.getElementById('aiPlusBtn');
+        if (!pop) return;
+        const willOpen = typeof forceState === 'boolean' ? forceState : pop.classList.contains('hidden');
+        pop.classList.toggle('hidden', !willOpen);
+        if (backdrop) backdrop.classList.toggle('hidden', !willOpen);
+        if (btn) btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    }
+    window.toggleAiPlusMenu = toggleAiPlusMenu;
+
+    function runAiPlusAction(action) {
+        toggleAiPlusMenu(false);
+        if (action === 'images') {
+            document.getElementById('aiChatImageFileInput')?.click();
+        } else if (action === 'summarize' && typeof aiSummarizeActiveNote === 'function') {
+            aiSummarizeActiveNote();
+        } else if (action === 'keypoints' && typeof aiExtractKeyPoints === 'function') {
+            aiExtractKeyPoints();
+        } else if (action === 'quiz' && typeof aiGenerateQuizFromNotes === 'function') {
+            aiGenerateQuizFromNotes();
+        } else if (action === 'gpa' && typeof aiReviewTasksAndGpa === 'function') {
+            aiReviewTasksAndGpa();
+        } else if (action === 'plan') {
+            const inp = document.getElementById('aiChatInput');
+            if (inp) inp.value = 'ساعدني في إعداد خطة مراجعة عملية للامتحان في 3 أيام';
+            syncAiSendButtonState();
+            window.sendAiMessage();
+        }
+    }
+    window.runAiPlusAction = runAiPlusAction;
+
+    function stopAiVoiceInput() {
+        isRecordingVoice = false;
+        const micBtn = document.getElementById('aiMicBtn');
+        if (micBtn) {
+            micBtn.classList.remove('is-recording');
+            micBtn.setAttribute('aria-pressed', 'false');
+        }
+        if (activeRecognition) {
+            try { activeRecognition.stop(); } catch (_) {}
+            activeRecognition = null;
+        }
+        if (activeMediaRecorder && activeMediaRecorder.state !== 'inactive') {
+            try { activeMediaRecorder.stop(); } catch (_) {}
+        }
+    }
+
+    function appendTranscriptToInput(text) {
+        const clean = String(text || '').trim();
+        const inp = document.getElementById('aiChatInput');
+        if (!clean || !inp) return;
+        inp.value = inp.value ? `${inp.value.trim()} ${clean}` : clean;
+        inp.focus();
+        syncAiSendButtonState();
+    }
+
+    async function toggleAiVoiceInput() {
+        const micBtn = document.getElementById('aiMicBtn');
+        if (isRecordingVoice) {
+            stopAiVoiceInput();
+            return;
+        }
+        const notify = (msg, isErr) => {
+            if (typeof showToast === 'function') showToast(msg, isErr);
+        };
+
+        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (SpeechRec) {
+            try {
+                const rec = new SpeechRec();
+                rec.lang = 'ar-DZ';
+                rec.interimResults = false;
+                rec.maxAlternatives = 1;
+                activeRecognition = rec;
+                isRecordingVoice = true;
+                if (micBtn) {
+                    micBtn.classList.add('is-recording');
+                    micBtn.setAttribute('aria-pressed', 'true');
+                }
+                rec.onresult = (ev) => {
+                    const transcript = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : '';
+                    appendTranscriptToInput(transcript);
+                };
+                rec.onerror = (ev) => {
+                    const code = ev && ev.error ? ev.error : '';
+                    if (code === 'not-allowed' || code === 'service-not-allowed') {
+                        notify('يرجى السماح بالوصول إلى الميكروفون للإدخال الصوتي.', true);
+                    } else if (code && code !== 'no-speech' && code !== 'aborted') {
+                        notify('تعذر التعرف على الصوت الآن.', true);
+                    }
+                };
+                rec.onend = () => {
+                    isRecordingVoice = false;
+                    activeRecognition = null;
+                    if (micBtn) {
+                        micBtn.classList.remove('is-recording');
+                        micBtn.setAttribute('aria-pressed', 'false');
+                    }
+                };
+                rec.start();
+                return;
+            } catch (_) {
+                stopAiVoiceInput();
+            }
+        }
+
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && typeof MediaRecorder !== 'undefined' && window.Platform && typeof window.Platform.transcribeAudio === 'function') {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                const chunks = [];
+                const recorder = new MediaRecorder(stream);
+                activeMediaRecorder = recorder;
+                isRecordingVoice = true;
+                if (micBtn) {
+                    micBtn.classList.add('is-recording');
+                    micBtn.setAttribute('aria-pressed', 'true');
+                }
+                recorder.ondataavailable = (ev) => {
+                    if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+                };
+                recorder.onstop = async () => {
+                    stream.getTracks().forEach(t => t.stop());
+                    activeMediaRecorder = null;
+                    isRecordingVoice = false;
+                    if (micBtn) {
+                        micBtn.classList.remove('is-recording');
+                        micBtn.setAttribute('aria-pressed', 'false');
+                    }
+                    const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+                    if (!blob.size) return;
+                    try {
+                        const reader = new FileReader();
+                        reader.onloadend = async () => {
+                            const dataUrl = String(reader.result || '');
+                            const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
+                            if (!base64) return;
+                            try {
+                                const text = await window.Platform.transcribeAudio({ mime: blob.type || 'audio/webm', dataBase64: base64 });
+                                appendTranscriptToInput(text);
+                            } catch (_) {
+                                notify('تعذر تحويل التسجيل الصوتي إلى نص.', true);
+                            }
+                        };
+                        reader.readAsDataURL(blob);
+                    } catch (_) {}
+                };
+                recorder.start();
+                return;
+            } catch (_) {
+                stopAiVoiceInput();
+                notify('يرجى السماح بالوصول إلى الميكروفون.', true);
+                return;
+            }
+        }
+
+        notify('الإدخال الصوتي غير مدعوم على هذا المتصفح.', true);
+    }
+    window.toggleAiVoiceInput = toggleAiVoiceInput;
+
+    function startNewAiChat() {
+        stopAiVoiceInput();
+        toggleAiPlusMenu(false);
+        history.length = 0;
+        lastFailedQuery = '';
+        const inp = document.getElementById('aiChatInput');
+        if (inp) inp.value = '';
+        if (typeof aiChatAttachedImages !== 'undefined') aiChatAttachedImages = [];
+        if (typeof renderAiChatPreviews === 'function') renderAiChatPreviews();
+        const memDrawer = document.getElementById('aiMemoryDrawer');
+        if (memDrawer) memDrawer.classList.add('hidden');
+        const b = box();
+        if (b) b.innerHTML = '';
+        renderWelcomeEmpty();
+        syncAiSendButtonState();
+    }
+    window.startNewAiChat = startNewAiChat;
+
+    function goBackFromAiAssistant() {
+        stopAiVoiceInput();
+        toggleAiPlusMenu(false);
+        const cameFromHub = Boolean(window.__sspCameFromHub);
+        const prevSec = String(window.__sspPrevSectionId || '');
+        if (!cameFromHub && prevSec && prevSec !== 'aiAssistant' && typeof jumpToSection === 'function') {
+            jumpToSection(prevSec);
+            return;
+        }
+        if (typeof openPlatformHub === 'function') {
+            openPlatformHub();
+            return;
+        }
+        if (typeof jumpToSection === 'function') {
+            jumpToSection('projects');
+        }
+    }
+    window.goBackFromAiAssistant = goBackFromAiAssistant;
 
     function renderWelcomeEmpty() {
         const b = box();
         if (!b || b.children.length > 0) return;
         const wrap = document.createElement('div');
-        wrap.className = 'ai-welcome-empty';
+        wrap.className = 'ai-clean-empty';
         wrap.id = 'aiWelcomeEmpty';
-        wrap.innerHTML = `
-            <h4>👋 مرحباً بك في المساعد الأكاديمي</h4>
-            <p>اسألني عن مفهوم غير واضح، اطلب خطة مراجعة سريعة، أو لخّص ملاحظتك الحالية خطوة بخطوة.</p>
-            <div class="ai-starter-list">
-                <button type="button" class="ai-starter-btn" data-q="اشرح لي مفهوم الفضاءات الشعاعية بأسلوب مبسط مع مثال">💡 شرح مفهوم مع مثال</button>
-                <button type="button" class="ai-starter-btn" data-q="ساعدني في إعداد خطة مراجعة عملية للامتحان في 3 أيام">📅 خطة مراجعة للامتحان</button>
-                <button type="button" class="ai-starter-btn" data-q="أعطني 3 أسئلة تدريبية لاختبار فهمي خطوة بخطوة">🎯 أسئلة تدريبية سريعة</button>
-            </div>
-        `;
-        wrap.querySelectorAll('.ai-starter-btn').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const inp = document.getElementById('aiChatInput');
-                if (inp) inp.value = btn.getAttribute('data-q') || '';
-                window.sendAiMessage();
-            });
-        });
+        wrap.innerHTML = '<div class="ai-clean-empty-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg></div><p>كيف يمكنني مساعدتك اليوم؟</p>';
         b.appendChild(wrap);
     }
 
@@ -69,10 +274,10 @@
 
         const row = document.createElement('div');
         row.className = 'chat-msg ' + (isUser ? 'user' : 'ai');
-        row.style.cssText = 'margin:8px 0; padding:10px 14px; border-radius:12px; font-size:13.5px; line-height:1.75; max-width:65ch; '
+        row.style.cssText = 'margin:8px 0; padding:10px 14px; border-radius:14px; font-size:14px; line-height:1.75; max-width:65ch; '
             + (isUser
-                ? 'background:rgba(37,99,235,0.14); color:#0f172a; margin-inline-start:auto;'
-                : 'background:var(--ds-card, #ffffff); color:#0f172a; border:1px solid var(--ds-border, rgba(100,116,139,0.28));');
+                ? 'background:rgba(37,99,235,0.12); color:#0f172a; margin-inline-start:auto; border-end-start-radius:4px;'
+                : 'background:var(--ds-card, #ffffff); color:#0f172a; border:1px solid var(--ds-border, rgba(100,116,139,0.22)); border-start-end-radius:4px;');
 
         const label = document.createElement('strong');
         label.style.color = isUser ? '#1d4ed8' : '#059669';
@@ -92,6 +297,7 @@
                 row.remove();
                 const inp = document.getElementById('aiChatInput');
                 if (inp) inp.value = retryQuery;
+                syncAiSendButtonState();
                 window.sendAiMessage();
             };
             row.appendChild(document.createElement('br'));
@@ -147,11 +353,14 @@
 
     window.sendAiMessage = async function sendAiMessage() {
         if (isSending) return;
+        toggleAiPlusMenu(false);
         const input = document.getElementById('aiChatInput');
-        const sendBtn = document.getElementById('aiSendBtn');
         const qText = String((input && input.value) || '').trim();
         const hasImages = typeof aiChatAttachedImages !== 'undefined' && aiChatAttachedImages.length > 0;
-        if (!qText && !hasImages) return;
+        if (!qText && !hasImages) {
+            syncAiSendButtonState();
+            return;
+        }
 
         const q = qText || 'اشرح هذه الصورة';
         const currentImages = hasImages ? aiChatAttachedImages.slice() : [];
@@ -162,6 +371,7 @@
         if (typeof renderAiChatPreviews === 'function') {
             renderAiChatPreviews();
         }
+        syncAiSendButtonState();
 
         let userBubbleHtml = toSafeHtml(qText || 'اشرح هذه الصورة');
         if (currentImages.length) {
@@ -187,10 +397,7 @@
 
         isSending = true;
         lastFailedQuery = q;
-        if (sendBtn) {
-            sendBtn.disabled = true;
-            sendBtn.innerHTML = '<span>⏳...</span>';
-        }
+        syncAiSendButtonState();
         let thinking = bubble('المساعد', '<em>⏳ جاري التفكير وإعداد الشرح...</em>', false);
         const ctx = getStudentContext();
         const sys = ctx ? (SYSTEM + '\n\n' + ctx) : SYSTEM;
@@ -273,18 +480,30 @@
             bubble('المساعد', toSafeHtml(errMsg), false, '', lastFailedQuery);
         } finally {
             isSending = false;
-            if (sendBtn) {
-                sendBtn.disabled = false;
-                sendBtn.innerHTML = '<span>إرسال</span><svg class="ds-svg-icon" viewBox="0 0 24 24" style="width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.5;"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>';
-                sendBtn.setAttribute('title', 'إرسال');
-                sendBtn.setAttribute('aria-label', 'إرسال');
-            }
+            syncAiSendButtonState();
         }
     };
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', renderWelcomeEmpty);
-    } else {
+    function bindAiUiEvents() {
         renderWelcomeEmpty();
+        const inp = document.getElementById('aiChatInput');
+        if (inp) {
+            inp.addEventListener('input', syncAiSendButtonState);
+        }
+        document.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Escape') {
+                const pop = document.getElementById('aiPlusPopover');
+                if (pop && !pop.classList.contains('hidden')) {
+                    toggleAiPlusMenu(false);
+                }
+            }
+        });
+        syncAiSendButtonState();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindAiUiEvents);
+    } else {
+        bindAiUiEvents();
     }
 })();
