@@ -163,9 +163,9 @@ function appendAiMessage(sender, htmlContent, options = {}) {
     const div = document.createElement("div");
     div.className = "chat-msg " + (sender === "user" ? "user" : "ai");
     if (sender === "user") {
-        div.innerHTML = `<strong>أنت:</strong> ${escapeHtml(htmlContent)}`;
+        div.innerHTML = `<div class="ai-msg-author is-user" dir="auto">أنت</div><div class="ai-msg-body" dir="auto">${escapeHtml(htmlContent)}</div>`;
     } else {
-        div.innerHTML = `<strong>🤖 المساعد الذكي AI:</strong> ${htmlContent}`;
+        div.innerHTML = `<div class="ai-msg-author is-ai" dir="auto">المساعد</div><div class="ai-msg-body" dir="auto">${htmlContent}</div>`;
         if (options.plainTextForNote) {
             const btnWrap = document.createElement("div");
             btnWrap.style.marginTop = "8px";

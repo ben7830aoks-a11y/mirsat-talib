@@ -345,16 +345,16 @@
             if (window.addEventListener !== origWinAdd) window.addEventListener = origWinAdd;
         };
         const s = document.createElement('script');
-        s.src = 'app.js';
+        s.src = 'app.js?v=6';
         // The notes upgrade must load after app.js so it can replace the older handlers.
         s.onload = () => {
             restoreEventListeners();
             const v2 = document.createElement('script');
-            v2.src = 'note-editor-v2.js';
+            v2.src = 'note-editor-v2.js?v=9';
             document.body.appendChild(v2);
             // Last: the main AI window's send handler (overrides any older template handler).
             const aiw = document.createElement('script');
-            aiw.src = 'ai-window.js';
+            aiw.src = 'ai-window.js?v=6';
             v2.onload = () => {
                 document.body.appendChild(aiw);
 

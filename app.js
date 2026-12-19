@@ -1593,10 +1593,12 @@ function insertMathFormulaBlock() {
                 row.style.cssText = role === "user"
                     ? "margin:8px 0; padding:9px 12px; border-radius:8px; background:rgba(37,99,235,0.22); border:1px solid rgba(37, 99, 235, 0.35); color:#0f172a; font-size:13px;"
                     : "margin:8px 0; padding:9px 12px; border-radius:8px; background:rgba(248, 250, 252, 0.92); border:1px solid rgba(100, 116, 139, 0.48); color:#0f172a; font-size:13px; white-space:pre-wrap;";
-                const label = document.createElement("strong");
-                label.style.color = role === "user" ? "#38bdf8" : "#34d399";
-                label.textContent = role === "user" ? "أنت: " : "الذكاء الاصطناعي: ";
-                const body = document.createElement("span");
+                const label = document.createElement("div");
+                label.style.cssText = `font-size:12px; font-weight:700; margin-bottom:2px; color:${role === "user" ? "#1d4ed8" : "#059669"};`;
+                label.setAttribute("dir", "auto");
+                label.textContent = role === "user" ? "أنت" : "المساعد";
+                const body = document.createElement("div");
+                body.setAttribute("dir", "auto");
                 body.textContent = text;
                 row.append(label, body);
                 box.appendChild(row);
@@ -3638,8 +3640,35 @@ ${sciCtx}`;
                 allowLocalData
             );
 
+            const fullCleanText = cleanLines.join("\n").trim();
+            const techSpecs = [];
+            const summaryLines = [];
+            const techLineRe = /^(?:[•\-*]\s*)?(?:عدد الشرائح|المدة الإجمالية|المدة|الحركة|الانتقال|الأبعاد|اسم الملف)\s*:/;
+            const webmFileRe = /\b[\w.-]+\.(?:webm|mp4|mov)\b/i;
+
+            cleanLines.forEach((rawLine) => {
+                const line = String(rawLine || "").trim();
+                if (!line) {
+                    if (summaryLines.length && summaryLines[summaryLines.length - 1] !== "") {
+                        summaryLines.push("");
+                    }
+                    return;
+                }
+                if (techLineRe.test(line)) {
+                    techSpecs.push(line.replace(/^[•\-*]\s*/, ""));
+                    return;
+                }
+                if (webmFileRe.test(line) && line.length < 90 && !/https?:\/\//i.test(line)) {
+                    techSpecs.push(line.replace(/^[•\-*]\s*/, ""));
+                    return;
+                }
+                summaryLines.push(rawLine);
+            });
+
             return {
-                cleanText: cleanLines.join("\n").trim(),
+                cleanText: fullCleanText,
+                summaryText: summaryLines.join("\n").trim(),
+                techSpecs,
                 images: images.slice(0, 4),
                 tags,
                 link,
@@ -4000,11 +4029,129 @@ ${sciCtx}`;
             });
         }
 
+        function closeAllSpCardMenus() {
+            document.querySelectorAll(".sp-card-menu.is-open").forEach((m) => m.classList.remove("is-open"));
+            document.querySelectorAll(".sp-more-btn[aria-expanded='true']").forEach((b) => b.setAttribute("aria-expanded", "false"));
+        }
+
+        function toggleShareFilterSheet(forceOpen) {
+            const sheet = document.getElementById("shareFilterSheet");
+            const backdrop = document.getElementById("shareFilterBackdrop");
+            const toggleBtn = document.getElementById("shareFilterToggleBtn");
+            if (!sheet) return;
+            const willOpen = typeof forceOpen === "boolean" ? forceOpen : sheet.classList.contains("hidden");
+            sheet.classList.toggle("hidden", !willOpen);
+            if (backdrop) backdrop.classList.toggle("hidden", !willOpen);
+            if (toggleBtn) toggleBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+        }
+
+        function closeProjectDetailModal() {
+            const modal = document.getElementById("spProjectDetailModal");
+            if (modal) modal.classList.add("hidden");
+        }
+
+        function openProjectDetailModal(proj, meta) {
+            const modal = document.getElementById("spProjectDetailModal");
+            const titleEl = document.getElementById("spDetailTitle");
+            const bodyEl = document.getElementById("spDetailBody");
+            if (!modal || !bodyEl) return;
+            closeAllSpCardMenus();
+
+            if (titleEl) titleEl.textContent = proj.title || "تفاصيل المشروع";
+            bodyEl.innerHTML = "";
+
+            const authorLine = document.createElement("div");
+            authorLine.className = "sp-detail-meta";
+            const relTime = formatProjectRelativeTime(proj.createdAt);
+            const parts = [proj.authorName || "طالب"];
+            if (proj.domain) parts.push(proj.domain);
+            if (relTime) parts.push(relTime);
+            authorLine.textContent = parts.join(" · ");
+            bodyEl.appendChild(authorLine);
+
+            if (meta.images && meta.images.length) {
+                const imgBox = document.createElement("div");
+                imgBox.className = "sp-detail-media";
+                const img = document.createElement("img");
+                img.alt = proj.title || "معاينة المشروع";
+                img.referrerPolicy = "no-referrer";
+                const onErr = () => {
+                    imgBox.innerHTML = "";
+                    const fb = document.createElement("div");
+                    fb.className = "sp-media-poster-fallback is-compact";
+                    fb.textContent = "المعاينة غير متوفرة حالياً";
+                    imgBox.appendChild(fb);
+                };
+                if (window.ImageServer && typeof window.ImageServer.attachSafeImage === "function") {
+                    window.ImageServer.attachSafeImage(img, meta.images[0].id || meta.images[0].src, onErr);
+                } else {
+                    img.onerror = onErr;
+                    img.src = meta.images[0].src;
+                }
+                imgBox.appendChild(img);
+                bodyEl.appendChild(imgBox);
+            }
+
+            if (meta.summaryText || meta.cleanText) {
+                const desc = document.createElement("div");
+                desc.className = "sp-detail-desc";
+                desc.setAttribute("dir", "auto");
+                desc.textContent = meta.summaryText || meta.cleanText;
+                bodyEl.appendChild(desc);
+            }
+
+            if (meta.tags && meta.tags.length) {
+                const tagsEl = document.createElement("div");
+                tagsEl.className = "sp-detail-tags";
+                tagsEl.textContent = meta.tags.map((t) => `#${t}`).join("  ·  ");
+                bodyEl.appendChild(tagsEl);
+            }
+
+            if (meta.techSpecs && meta.techSpecs.length) {
+                const specWrap = document.createElement("div");
+                specWrap.className = "sp-detail-specs";
+                const specTitle = document.createElement("div");
+                specTitle.className = "sp-detail-specs-title";
+                specTitle.textContent = "معلومات تقنية";
+                specWrap.appendChild(specTitle);
+                meta.techSpecs.forEach((line) => {
+                    const row = document.createElement("div");
+                    row.className = "sp-detail-spec-row";
+                    const colonIdx = line.indexOf(":");
+                    if (colonIdx > 0) {
+                        const k = document.createElement("span");
+                        k.className = "sp-spec-key";
+                        k.textContent = line.slice(0, colonIdx).trim();
+                        const v = document.createElement("span");
+                        v.className = "sp-spec-val";
+                        v.setAttribute("dir", "auto");
+                        v.textContent = line.slice(colonIdx + 1).trim();
+                        row.append(k, v);
+                    } else {
+                        row.textContent = line;
+                    }
+                    specWrap.appendChild(row);
+                });
+                bodyEl.appendChild(specWrap);
+            }
+
+            if (meta.link) {
+                const linkEl = document.createElement("a");
+                linkEl.href = meta.link;
+                linkEl.target = "_blank";
+                linkEl.rel = "noopener noreferrer";
+                linkEl.className = "sp-detail-link-btn";
+                linkEl.textContent = "فتح رابط المشروع";
+                bodyEl.appendChild(linkEl);
+            }
+
+            modal.classList.remove("hidden");
+        }
+
         function renderShareDomainPills(projects) {
             const container = document.getElementById("shareFilterDomainPills");
             if (!container) return;
             const counts = new Map();
-            PROJECT_DEFAULT_DOMAINS.forEach((d) => counts.set(d, 0));
             (projects || []).forEach((p) => {
                 const d = String(p.domain || "أخرى").trim() || "أخرى";
                 counts.set(d, (counts.get(d) || 0) + 1);
@@ -4022,7 +4169,8 @@ ${sciCtx}`;
             container.appendChild(allBtn);
 
             counts.forEach((count, domain) => {
-                if (count === 0 && !PROJECT_DEFAULT_DOMAINS.includes(domain)) return;
+                // Hide empty (0) category pills
+                if (count === 0 && shareFilterState.domain !== domain) return;
                 const pill = document.createElement("button");
                 pill.type = "button";
                 pill.className = "sp-domain-pill" + (shareFilterState.domain === domain ? " active" : "");
@@ -4041,6 +4189,58 @@ ${sciCtx}`;
             const imgBtn = document.getElementById("shareFilterHasImagesBtn");
             const mineBtn = document.getElementById("shareFilterMineBtn");
             const resetBtn = document.getElementById("shareFilterResetBtn");
+            const toggleBtn = document.getElementById("shareFilterToggleBtn");
+            const backdrop = document.getElementById("shareFilterBackdrop");
+            const closeBtn = document.getElementById("shareFilterSheetClose");
+            const applyBtn = document.getElementById("shareFilterApplyBtn");
+            const detailModal = document.getElementById("spProjectDetailModal");
+            const detailClose = document.getElementById("spDetailCloseBtn");
+
+            if (!window.__spGlobalDismissBound) {
+                window.__spGlobalDismissBound = true;
+                document.addEventListener("click", (ev) => {
+                    if (!ev.target || !ev.target.closest || !ev.target.closest(".sp-menu-wrap")) {
+                        closeAllSpCardMenus();
+                    }
+                });
+                document.addEventListener("keydown", (ev) => {
+                    if (ev.key === "Escape") {
+                        closeAllSpCardMenus();
+                        toggleShareFilterSheet(false);
+                        closeProjectDetailModal();
+                    }
+                });
+            }
+
+            if (toggleBtn && !toggleBtn.__bound) {
+                toggleBtn.__bound = true;
+                toggleBtn.addEventListener("click", (ev) => {
+                    ev.stopPropagation();
+                    toggleShareFilterSheet();
+                });
+            }
+            if (backdrop && !backdrop.__bound) {
+                backdrop.__bound = true;
+                backdrop.addEventListener("click", () => toggleShareFilterSheet(false));
+            }
+            if (closeBtn && !closeBtn.__bound) {
+                closeBtn.__bound = true;
+                closeBtn.addEventListener("click", () => toggleShareFilterSheet(false));
+            }
+            if (applyBtn && !applyBtn.__bound) {
+                applyBtn.__bound = true;
+                applyBtn.addEventListener("click", () => toggleShareFilterSheet(false));
+            }
+            if (detailClose && !detailClose.__bound) {
+                detailClose.__bound = true;
+                detailClose.addEventListener("click", closeProjectDetailModal);
+            }
+            if (detailModal && !detailModal.__bound) {
+                detailModal.__bound = true;
+                detailModal.addEventListener("click", (ev) => {
+                    if (ev.target === detailModal) closeProjectDetailModal();
+                });
+            }
 
             if (searchInp && !searchInp.__bound) {
                 searchInp.__bound = true;
@@ -4160,35 +4360,26 @@ ${sciCtx}`;
             const myActorKey = actor.uid || actor.id;
             const filteredItems = getFilteredProjects(projects, actor);
 
-            const hasActiveFilter = Boolean(
-                String(shareFilterState.search || "").trim() ||
-                shareFilterState.domain !== "all" ||
-                shareFilterState.sort !== "newest" ||
-                shareFilterState.hasImages ||
+            const activeSheetFilters = [
+                shareFilterState.domain !== "all",
+                shareFilterState.sort !== "newest",
+                shareFilterState.hasImages,
                 shareFilterState.onlyMine
-            );
+            ].filter(Boolean).length;
+            const hasActiveFilter = Boolean(String(shareFilterState.search || "").trim()) || activeSheetFilters > 0;
             const resetBtn = document.getElementById("shareFilterResetBtn");
             if (resetBtn) resetBtn.classList.toggle("hidden", !hasActiveFilter);
-
-            const summaryEl = document.getElementById("shareFilterSummary");
-            if (summaryEl) {
-                if (!(projects || []).length) {
-                    summaryEl.textContent = "";
-                } else if (hasActiveFilter) {
-                    summaryEl.textContent = `عرض ${filteredItems.length} من أصل ${projects.length} مشروع`;
-                } else {
-                    const withImgs = projects.filter((p) => parseSharedProjectMeta(p.content, p).images.length > 0).length;
-                    const withVids = projects.filter((p) => Boolean(parseSharedProjectMeta(p.content, p).video)).length;
-                    summaryEl.textContent = `إجمالي المشاريع: ${projects.length}${withVids ? ` • مشاريع فيديو: ${withVids}` : ""}${withImgs ? ` • مشاريع بالصور: ${withImgs}` : ""}`;
-                }
-            }
+            const activeDot = document.getElementById("shareFilterActiveDot");
+            if (activeDot) activeDot.classList.toggle("hidden", activeSheetFilters === 0);
+            const filterToggleBtn = document.getElementById("shareFilterToggleBtn");
+            if (filterToggleBtn) filterToggleBtn.classList.toggle("has-active", activeSheetFilters > 0);
 
             feed.innerHTML = "";
 
             if (!(projects || []).length) {
                 const empty = document.createElement("div");
                 empty.className = "sp-empty-state";
-                empty.textContent = "لا توجد مشاريع منشورة بعد. اضغط على (🚀 نشر مشروع جديد) لإضافة أول مشروع.";
+                empty.textContent = "لا توجد مشاريع منشورة بعد. اضغط على «+ نشر مشروع» لإضافة أول مشروع.";
                 feed.appendChild(empty);
                 return;
             }
@@ -4197,12 +4388,12 @@ ${sciCtx}`;
                 const noMatch = document.createElement("div");
                 noMatch.className = "sp-empty-state";
                 const msg = document.createElement("div");
-                msg.textContent = "لا توجد مشاريع مطابقة لخيارات الفلترة الحالية.";
+                msg.textContent = "لا توجد مشاريع مطابقة للبحث أو الفلترة الحالية.";
                 const clrBtn = document.createElement("button");
                 clrBtn.type = "button";
                 clrBtn.className = "copy-mini-btn";
                 clrBtn.style.marginTop = "10px";
-                clrBtn.textContent = "↺ عرض كل المشاريع";
+                clrBtn.textContent = "عرض كل المشاريع";
                 clrBtn.onclick = () => {
                     const r = document.getElementById("shareFilterResetBtn");
                     if (r) r.click();
@@ -4212,89 +4403,210 @@ ${sciCtx}`;
                 return;
             }
 
-            filteredItems.forEach(({ proj, meta, likesCount, dislikesCount, commentsCount }) => {
-                const card = document.createElement("article");
-                card.className = "sp-card project-feed-card";
+            filteredItems.forEach(({ proj, meta, likesCount, commentsCount }) => {
+                const localLikesMap = loadLocalProjectLikes();
+                const socialUtils = window.SocialActionsUtils;
+                const likeState = socialUtils && typeof socialUtils.computeProjectLikeState === "function"
+                    ? socialUtils.computeProjectLikeState(proj, actor.uid, myActorKey, localLikesMap)
+                    : {
+                        count: Object.keys(proj.reactions?.likes || {}).length,
+                        liked: Boolean((proj.reactions && proj.reactions[myActorKey] === true) || (proj.reactions?.likes && proj.reactions.likes[myActorKey]))
+                    };
+                const userLiked = likeState.liked;
+                const displayLikesCount = likeState.count;
+                const isMyProject = (actor.uid && proj.authorUid === actor.uid) || proj.authorId === myActorKey || (actor.id && String(proj.authorStudentId || "").replace(/^#/, "") === String(actor.id).replace(/^#/, ""));
 
+                const card = document.createElement("article");
+                card.className = "sp-card project-feed-card sp-social-card";
+
+                // 1. Calm Top Row: Avatar, Title/Author/Date, and ••• Overflow Menu
                 const topRow = document.createElement("div");
-                topRow.className = "sp-card-top";
+                topRow.className = "sp-card-top sp-social-top";
 
                 const authorWrap = document.createElement("div");
                 authorWrap.className = "sp-author-wrap";
 
                 const avatar = document.createElement("div");
-                avatar.className = "sp-author-avatar";
+                avatar.className = "sp-author-avatar sp-social-avatar";
                 avatar.textContent = String(proj.authorName || "ط").trim().charAt(0).toUpperCase() || "ط";
 
                 const authorMeta = document.createElement("div");
                 authorMeta.className = "sp-author-meta";
+
                 const titleEl = document.createElement("h4");
-                titleEl.className = "sp-card-title";
+                titleEl.className = "sp-card-title sp-social-title";
+                titleEl.setAttribute("dir", "auto");
                 titleEl.textContent = proj.title || "مشروع بدون عنوان";
 
                 const authorSub = document.createElement("div");
-                authorSub.className = "sp-author-sub";
-                const sidDisplay = String(proj.authorStudentId || proj.authorId || "?").replace(/^#/, "");
+                authorSub.className = "sp-author-sub sp-social-meta";
                 const relTime = formatProjectRelativeTime(proj.createdAt);
-                authorSub.textContent = `${proj.authorName || "طالب"} (#${sidDisplay})${relTime ? " • " + relTime : ""}`;
+                const metaParts = [String(proj.authorName || "طالب").trim()];
+                if (relTime) metaParts.push(relTime);
+                authorSub.textContent = metaParts.join(" · ");
 
                 authorMeta.append(titleEl, authorSub);
                 authorWrap.append(avatar, authorMeta);
 
-                const badgesWrap = document.createElement("div");
-                badgesWrap.className = "sp-card-badges";
+                const menuWrap = document.createElement("div");
+                menuWrap.className = "sp-menu-wrap";
 
-                if (meta.video && meta.video.src) {
-                    const vidBadge = document.createElement("span");
-                    vidBadge.className = "sp-video-badge";
-                    vidBadge.textContent = "🎬 فيديو";
-                    badgesWrap.appendChild(vidBadge);
-                }
+                const moreBtn = document.createElement("button");
+                moreBtn.type = "button";
+                moreBtn.className = "sp-more-btn";
+                moreBtn.setAttribute("aria-label", "خيارات المشروع");
+                moreBtn.setAttribute("aria-haspopup", "menu");
+                moreBtn.setAttribute("aria-expanded", "false");
+                moreBtn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>`;
 
-                if (meta.images.length && !(meta.video && meta.images.length === 1)) {
-                    const imgBadge = document.createElement("span");
-                    imgBadge.className = "sp-img-count-badge";
-                    imgBadge.textContent = `🖼️ ${meta.images.length}`;
-                    badgesWrap.appendChild(imgBadge);
-                }
+                const menuPop = document.createElement("div");
+                menuPop.className = "sp-card-menu";
+                menuPop.setAttribute("role", "menu");
+                menuPop.setAttribute("dir", "rtl");
 
-                const domainBadge = document.createElement("button");
-                domainBadge.type = "button";
-                domainBadge.className = "sp-domain-pill-badge";
-                domainBadge.title = "فلترة حسب هذا المجال";
-                domainBadge.textContent = proj.domain || "عام";
-                domainBadge.onclick = () => {
-                    const targetDomain = proj.domain || "أخرى";
-                    shareFilterState.domain = shareFilterState.domain === targetDomain ? "all" : targetDomain;
-                    renderPublicProjectsFeed(latestPublicProjects);
+                moreBtn.onclick = (ev) => {
+                    ev.stopPropagation();
+                    const willOpen = !menuPop.classList.contains("is-open");
+                    closeAllSpCardMenus();
+                    if (willOpen) {
+                        menuPop.classList.add("is-open");
+                        moreBtn.setAttribute("aria-expanded", "true");
+                    }
                 };
-                badgesWrap.appendChild(domainBadge);
 
-                topRow.append(authorWrap, badgesWrap);
+                const addMenuItem = (label, onClick, isDanger) => {
+                    const btn = document.createElement("button");
+                    btn.type = "button";
+                    btn.className = "sp-menu-item" + (isDanger ? " is-danger" : "");
+                    btn.setAttribute("role", "menuitem");
+                    btn.textContent = label;
+                    btn.onclick = (ev) => {
+                        ev.stopPropagation();
+                        onClick(btn);
+                    };
+                    menuPop.appendChild(btn);
+                    return btn;
+                };
+
+                addMenuItem("إرسال إلى الملاحظات", () => {
+                    closeAllSpCardMenus();
+                    const videoNotePart = (meta.video && meta.video.src && !/^data:/i.test(meta.video.src))
+                        ? ("\nرابط الفيديو: " + meta.video.src)
+                        : "";
+                    const summary = `مشروع: ${proj.title || "بدون عنوان"} (${proj.domain || "عام"})\nبواسطة: ${proj.authorName || "طالب"}\n\n${meta.cleanText || ""}${videoNotePart}${meta.link ? "\nالرابط: " + meta.link : ""}`;
+                    if (typeof window.appendToActiveNote === "function") {
+                        window.appendToActiveNote(summary, "تم حفظ المشروع في دفتر ملاحظاتك");
+                    } else {
+                        const ed = document.getElementById("wordRichEditor");
+                        if (ed) {
+                            const pre = document.createElement("pre");
+                            pre.textContent = summary;
+                            ed.appendChild(pre);
+                            if (typeof updateCurrentNoteContent === "function") updateCurrentNoteContent();
+                            if (typeof showToast === "function") showToast("تم حفظ المشروع في ملاحظتك");
+                        }
+                    }
+                });
+
+                addMenuItem("عرض التفاصيل", () => openProjectDetailModal(proj, meta));
+
+                addMenuItem("نسخ الرابط", () => {
+                    closeAllSpCardMenus();
+                    const linkToCopy = meta.link || (window.location ? window.location.href : "") || `${proj.title || ""}`;
+                    if (typeof copyTextToClipboard === "function") {
+                        copyTextToClipboard(linkToCopy, "تم نسخ الرابط");
+                    } else if (navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(linkToCopy).catch(() => {});
+                        if (typeof showToast === "function") showToast("تم نسخ الرابط");
+                    }
+                });
+
+                if (isMyProject) {
+                    let confirmTimer = null;
+                    addMenuItem("حذف", (btn) => {
+                        if (btn.dataset.confirm === "1") {
+                            clearTimeout(confirmTimer);
+                            closeAllSpCardMenus();
+                            rtdb.ref(`public/projects/${proj.id}`).remove().catch(() => {});
+                            return;
+                        }
+                        btn.dataset.confirm = "1";
+                        btn.textContent = "تأكيد الحذف؟";
+                        confirmTimer = setTimeout(() => {
+                            btn.dataset.confirm = "";
+                            btn.textContent = "حذف";
+                        }, 3000);
+                    }, true);
+                }
+
+                menuWrap.append(moreBtn, menuPop);
+                topRow.append(authorWrap, menuWrap);
                 card.appendChild(topRow);
 
-                if (meta.tags.length) {
-                    const tagsRow = document.createElement("div");
-                    tagsRow.className = "sp-tags-row";
-                    meta.tags.forEach((tag) => {
-                        const tagBtn = document.createElement("button");
-                        tagBtn.type = "button";
-                        tagBtn.className = "sp-tag-chip";
-                        tagBtn.textContent = `#${tag}`;
-                        tagBtn.onclick = () => {
-                            const searchInp = document.getElementById("shareFilterSearch");
-                            shareFilterState.search = tag;
-                            if (searchInp) searchInp.value = tag;
+                // 2. Body: Short calm text, at most 1–2 subtle tags, soft rounded-xl media preview/poster
+                const displayText = meta.summaryText || "";
+                if (displayText) {
+                    const isLong = displayText.length > 220 || displayText.split("\n").length > 4;
+                    const isExpanded = expandedShareContentSet.has(proj.id);
+
+                    const contentEl = document.createElement("p");
+                    contentEl.className = "sp-social-text" + (isLong && !isExpanded ? " is-clamped" : "");
+                    contentEl.setAttribute("dir", "auto");
+                    contentEl.textContent = displayText;
+                    card.appendChild(contentEl);
+
+                    if (isLong) {
+                        const toggleMoreBtn = document.createElement("button");
+                        toggleMoreBtn.type = "button";
+                        toggleMoreBtn.className = "sp-expand-link";
+                        toggleMoreBtn.textContent = isExpanded ? "عرض أقل" : "عرض المزيد";
+                        toggleMoreBtn.onclick = () => {
+                            if (expandedShareContentSet.has(proj.id)) expandedShareContentSet.delete(proj.id);
+                            else expandedShareContentSet.add(proj.id);
                             renderPublicProjectsFeed(latestPublicProjects);
                         };
-                        tagsRow.appendChild(tagBtn);
+                        card.appendChild(toggleMoreBtn);
+                    }
+                }
+
+                const subtleTags = [];
+                if (proj.domain && proj.domain !== "عام") subtleTags.push({ label: proj.domain, type: "domain" });
+                (meta.tags || []).forEach((t) => {
+                    if (subtleTags.length < 2) subtleTags.push({ label: `#${t}`, raw: t, type: "tag" });
+                });
+                if (subtleTags.length) {
+                    const tagsRow = document.createElement("div");
+                    tagsRow.className = "sp-social-tags";
+                    subtleTags.slice(0, 2).forEach((tObj, idx) => {
+                        if (idx > 0) {
+                            const sep = document.createElement("span");
+                            sep.className = "sp-tag-sep";
+                            sep.setAttribute("aria-hidden", "true");
+                            sep.textContent = "·";
+                            tagsRow.appendChild(sep);
+                        }
+                        const tBtn = document.createElement("button");
+                        tBtn.type = "button";
+                        tBtn.className = "sp-subtle-tag";
+                        tBtn.textContent = tObj.label;
+                        tBtn.onclick = () => {
+                            if (tObj.type === "domain") {
+                                shareFilterState.domain = shareFilterState.domain === tObj.label ? "all" : tObj.label;
+                            } else {
+                                const searchInp = document.getElementById("shareFilterSearch");
+                                shareFilterState.search = tObj.raw;
+                                if (searchInp) searchInp.value = tObj.raw;
+                            }
+                            renderPublicProjectsFeed(latestPublicProjects);
+                        };
+                        tagsRow.appendChild(tBtn);
                     });
                     card.appendChild(tagsRow);
                 }
 
                 if (meta.video && meta.video.src) {
                     const videoWrap = document.createElement("div");
-                    videoWrap.className = "sp-video-wrap";
+                    videoWrap.className = "sp-media-rounded sp-video-soft-wrap";
                     const videoEl = document.createElement("video");
                     videoEl.className = "sp-video-player";
                     videoEl.controls = true;
@@ -4302,12 +4614,14 @@ ${sciCtx}`;
                     videoEl.setAttribute("playsinline", "");
                     videoEl.preload = "metadata";
                     videoEl.setAttribute("aria-label", proj.title || "فيديو المشروع");
-                    const fallbackNote = document.createElement("div");
-                    fallbackNote.className = "sp-video-error hidden";
-                    fallbackNote.textContent = "تعذر تشغيل ملف الفيديو حالياً — الملف غير متوفر على الخادم.";
                     const showVideoFallback = () => {
-                        videoEl.classList.add("hidden");
-                        fallbackNote.classList.remove("hidden");
+                        videoWrap.classList.add("is-poster-fallback");
+                        const poster = document.createElement("button");
+                        poster.type = "button";
+                        poster.className = "sp-media-poster-fallback";
+                        poster.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><polygon points="10 9 15 12 10 15 10 9"/></svg><span class="sp-poster-title">معاينة الفيديو غير متوفرة حالياً</span><span class="sp-poster-sub">عرض التفاصيل</span>`;
+                        poster.onclick = () => openProjectDetailModal(proj, meta);
+                        videoWrap.replaceChildren(poster);
                     };
                     if (window.ImageServer && typeof window.ImageServer.attachSafeVideo === "function") {
                         window.ImageServer.attachSafeVideo(
@@ -4323,7 +4637,7 @@ ${sciCtx}`;
                             videoEl.poster = meta.images[0].src;
                         }
                     }
-                    videoWrap.append(videoEl, fallbackNote);
+                    videoWrap.appendChild(videoEl);
                     card.appendChild(videoWrap);
                 }
 
@@ -4333,23 +4647,19 @@ ${sciCtx}`;
                     gallery.className = "sp-gallery " + (showGalleryImages.length === 1 ? "sp-gallery-single" : "sp-gallery-grid");
                     showGalleryImages.forEach((imgObj, idx) => {
                         const figure = document.createElement("div");
-                        figure.className = "sp-gallery-item";
+                        figure.className = "sp-media-rounded sp-gallery-soft-item";
                         const imgEl = document.createElement("img");
                         imgEl.loading = "lazy";
                         imgEl.referrerPolicy = "no-referrer";
                         imgEl.alt = `${proj.title || "صورة مشروع"} (${idx + 1})`;
-                        const zoomHint = document.createElement("span");
-                        zoomHint.className = "sp-zoom-hint";
-                        zoomHint.textContent = "🔍";
                         const markBrokenImage = () => {
-                            figure.classList.add("is-broken");
                             const fallbackBox = document.createElement("div");
-                            fallbackBox.className = "sp-img-fallback";
-                            fallbackBox.textContent = "الصورة غير متوفرة حالياً";
+                            fallbackBox.className = "sp-media-poster-fallback is-image-soft";
+                            fallbackBox.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5L5 20"/></svg><span class="sp-poster-title">الصورة غير متوفرة حالياً</span>`;
                             figure.replaceChildren(fallbackBox);
                         };
                         imgEl.onclick = () => openProjectImageLightbox(imgObj.src, proj.title || "صورة المشروع");
-                        figure.append(imgEl, zoomHint);
+                        figure.appendChild(imgEl);
                         if (window.ImageServer && typeof window.ImageServer.attachSafeImage === "function") {
                             window.ImageServer.attachSafeImage(imgEl, imgObj.id || imgObj.src, markBrokenImage);
                         } else {
@@ -4361,106 +4671,16 @@ ${sciCtx}`;
                     card.appendChild(gallery);
                 }
 
-                if (meta.cleanText) {
-                    const isLong = meta.cleanText.length > 340 || meta.cleanText.split("\n").length > 7;
-                    const isExpanded = expandedShareContentSet.has(proj.id);
-
-                    const contentEl = document.createElement("pre");
-                    contentEl.className = "sp-content-box" + (isLong && !isExpanded ? " is-clamped" : "");
-                    contentEl.textContent = meta.cleanText;
-                    card.appendChild(contentEl);
-
-                    if (isLong) {
-                        const toggleMoreBtn = document.createElement("button");
-                        toggleMoreBtn.type = "button";
-                        toggleMoreBtn.className = "sp-expand-btn";
-                        toggleMoreBtn.textContent = isExpanded ? "عرض أقل ▴" : "عرض المحتوى كاملاً ▾";
-                        toggleMoreBtn.onclick = () => {
-                            if (expandedShareContentSet.has(proj.id)) expandedShareContentSet.delete(proj.id);
-                            else expandedShareContentSet.add(proj.id);
-                            renderPublicProjectsFeed(latestPublicProjects);
-                        };
-                        card.appendChild(toggleMoreBtn);
-                    }
+                // 3. Footer: Compact counts row + 3-button action bar (أعجبني / تعليق / مشاركة)
+                if (displayLikesCount > 0 || commentsCount > 0) {
+                    const countsRow = document.createElement("div");
+                    countsRow.className = "sp-counts-row";
+                    const bits = [];
+                    if (displayLikesCount > 0) bits.push(`${displayLikesCount} إعجاب`);
+                    if (commentsCount > 0) bits.push(`${commentsCount} تعليق`);
+                    countsRow.textContent = bits.join(" · ");
+                    card.appendChild(countsRow);
                 }
-
-                const localLikesMap = loadLocalProjectLikes();
-                const socialUtils = window.SocialActionsUtils;
-                const likeState = socialUtils && typeof socialUtils.computeProjectLikeState === "function"
-                    ? socialUtils.computeProjectLikeState(proj, actor.uid, myActorKey, localLikesMap)
-                    : {
-                        count: Object.keys(proj.reactions?.likes || {}).length,
-                        liked: Boolean((proj.reactions && proj.reactions[myActorKey] === true) || (proj.reactions?.likes && proj.reactions.likes[myActorKey]))
-                    };
-                const userLiked = likeState.liked;
-                const displayLikesCount = likeState.count;
-
-                const isMyProject = (actor.uid && proj.authorUid === actor.uid) || proj.authorId === myActorKey || (actor.id && String(proj.authorStudentId || "").replace(/^#/, "") === String(actor.id).replace(/^#/, ""));
-
-                const utilityRow = document.createElement("div");
-                utilityRow.className = "sp-utility-row";
-                const utilityLeft = document.createElement("div");
-                utilityLeft.className = "sp-utility-group";
-
-                const saveNoteBtn = document.createElement("button");
-                saveNoteBtn.type = "button";
-                saveNoteBtn.className = "sp-utility-btn";
-                saveNoteBtn.textContent = "📝 لملاحظاتي";
-                saveNoteBtn.onclick = () => {
-                    const videoNotePart = (meta.video && meta.video.src && !/^data:/i.test(meta.video.src))
-                        ? ("\nرابط الفيديو: " + meta.video.src)
-                        : "";
-                    const summary = `مشروع: ${proj.title || "بدون عنوان"} (${proj.domain || "عام"})\nبواسطة: ${proj.authorName || "طالب"}\n\n${meta.cleanText || ""}${videoNotePart}${meta.link ? "\nالرابط: " + meta.link : ""}`;
-                    if (typeof window.appendToActiveNote === "function") {
-                        window.appendToActiveNote(summary, "تم حفظ المشروع في دفتر ملاحظاتك 📝");
-                    } else {
-                        const ed = document.getElementById("wordRichEditor");
-                        if (ed) {
-                            const pre = document.createElement("pre");
-                            pre.textContent = summary;
-                            ed.appendChild(pre);
-                            if (typeof updateCurrentNoteContent === "function") updateCurrentNoteContent();
-                            if (typeof showToast === "function") showToast("تم حفظ المشروع في ملاحظتك 📝");
-                        }
-                    }
-                };
-                utilityLeft.appendChild(saveNoteBtn);
-
-                if (meta.link) {
-                    const linkAnchor = document.createElement("a");
-                    linkAnchor.href = meta.link;
-                    linkAnchor.target = "_blank";
-                    linkAnchor.rel = "noopener noreferrer";
-                    linkAnchor.className = "sp-utility-btn sp-ext-link";
-                    linkAnchor.textContent = "🔗 معاينة";
-                    utilityLeft.appendChild(linkAnchor);
-                }
-
-                utilityRow.appendChild(utilityLeft);
-
-                if (isMyProject) {
-                    const delBtn = document.createElement("button");
-                    delBtn.type = "button";
-                    delBtn.className = "sp-delete-btn";
-                    delBtn.textContent = "🗑️ حذف";
-                    let confirmTimer = null;
-                    delBtn.onclick = () => {
-                        if (delBtn.dataset.confirm === "1") {
-                            clearTimeout(confirmTimer);
-                            rtdb.ref(`public/projects/${proj.id}`).remove().catch(() => {});
-                            return;
-                        }
-                        delBtn.dataset.confirm = "1";
-                        delBtn.textContent = "⚠️ تأكيد الحذف؟";
-                        confirmTimer = setTimeout(() => {
-                            delBtn.dataset.confirm = "";
-                            delBtn.textContent = "🗑️ حذف";
-                        }, 3000);
-                    };
-                    utilityRow.appendChild(delBtn);
-                }
-
-                card.appendChild(utilityRow);
 
                 const actionsBar = document.createElement("div");
                 actionsBar.className = "sp-fb-actions fb-card-actions";
@@ -4471,7 +4691,7 @@ ${sciCtx}`;
                 likeBtn.type = "button";
                 likeBtn.className = "fb-action-btn" + (userLiked ? " is-liked" : "");
                 likeBtn.setAttribute("aria-pressed", userLiked ? "true" : "false");
-                likeBtn.innerHTML = `<svg class="fb-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"/><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg><span>أعجبني</span><span class="fb-action-count">${displayLikesCount}</span>`;
+                likeBtn.innerHTML = `<svg class="fb-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"/><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg><span>أعجبني</span>`;
                 likeBtn.onclick = async () => {
                     const u = getActor();
                     const authUid = u.uid || (typeof firebase !== "undefined" && firebase.auth && firebase.auth().currentUser ? firebase.auth().currentUser.uid : "");
@@ -4501,7 +4721,7 @@ ${sciCtx}`;
                 commentsBtn.type = "button";
                 commentsBtn.className = "fb-action-btn" + (commentsOpen ? " is-active" : "");
                 commentsBtn.setAttribute("aria-expanded", commentsOpen ? "true" : "false");
-                commentsBtn.innerHTML = `<svg class="fb-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg><span>تعليق</span><span class="fb-action-count">${commentsCount}</span>`;
+                commentsBtn.innerHTML = `<svg class="fb-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg><span>تعليق</span>`;
                 commentsBtn.onclick = () => {
                     const willOpen = !openShareCommentsSet.has(proj.id);
                     if (willOpen) openShareCommentsSet.add(proj.id);

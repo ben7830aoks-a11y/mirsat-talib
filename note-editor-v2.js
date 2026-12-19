@@ -12,6 +12,7 @@
     const LONG_PRESS_MS = 450;
 
     const ed = () => document.getElementById('wordRichEditor');
+    const pageRef = () => document.getElementById('notePageSheet') || ed();
     const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const syncNote = () => { if (typeof updateCurrentNoteContent === 'function') updateCurrentNoteContent(); };
 
@@ -378,19 +379,36 @@
     // ---------- selection, resize (8 handles), and rotation ----------
     const BLOCK_SELECTOR = '.note-img, .note-inserted-image-block, .note-table-wrap';
     const IMG_BLOCK_SELECTOR = '.note-img, .note-inserted-image-block';
+    const GRAPH_BLOCK_SELECTOR = '.note-graph-card';
 
-    function clearNoteSelection() {
+    function clearNoteSelection(opts) {
         const e0 = ed();
-        if (!e0) return;
-        e0.querySelectorAll('.is-selected, .is-image-selected').forEach((el) => {
-            el.classList.remove('is-selected', 'is-image-selected');
-        });
+        if (e0) {
+            e0.querySelectorAll('.is-selected, .is-image-selected').forEach((el) => {
+                el.classList.remove('is-selected', 'is-image-selected');
+            });
+        }
+        if (!(opts && opts.keepGraph) && typeof window.setSelectedGraphId === 'function') {
+            window.setSelectedGraphId(null);
+        }
     }
     window.clearNoteSelection = clearNoteSelection;
 
     function selectNoteBlock(box) {
+        if (!box) return;
+        if (box.matches(GRAPH_BLOCK_SELECTOR)) {
+            clearNoteSelection({ keepGraph: true });
+            const gid = box.getAttribute('data-graph-id');
+            if (gid && typeof window.setSelectedGraphId === 'function') {
+                window.setSelectedGraphId(gid);
+            }
+            return;
+        }
         const e0 = ed();
-        if (!e0 || !box || !e0.contains(box)) return;
+        if (!e0 || !e0.contains(box)) return;
+        if (typeof window.setSelectedGraphId === 'function') {
+            window.setSelectedGraphId(null);
+        }
         e0.querySelectorAll('.is-selected, .is-image-selected').forEach((el) => {
             if (el !== box) el.classList.remove('is-selected', 'is-image-selected');
         });
@@ -494,20 +512,56 @@
         e.stopPropagation();
     }
 
-    // ---------- moving: ghost follows the pointer, drop between blocks ----------
-    let drag = null, pressTimer = null, pressEl = null, pressX = 0, pressY = 0;
+    // ---------- moving: ghost follows the pointer, drop freely on pageRef ----------
+    let drag = null, pressTimer = null, pressEl = null, pressPointerId = null, pressX = 0, pressY = 0, pressLastX = 0, pressLastY = 0, pressTolerance = 8;
+
+    function clearPressState() {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+        if (pressEl) pressEl.classList.remove('is-pressing');
+        pressEl = null;
+        pressPointerId = null;
+    }
 
     function startDrag(e, el) {
+        if (!el || !el.isConnected) return;
+        if (document.body && document.body.classList && document.body.classList.contains('ssp-printing-pdf')) return;
+        if (typeof window.isNoteGraphResizing === 'function' && window.isNoteGraphResizing()) return;
+        const isGraph = el.classList.contains('note-graph-card');
         const r = el.getBoundingClientRect();
+        const sheet = pageRef();
+        const pageW = Math.max(160, (sheet && (sheet.clientWidth || sheet.getBoundingClientRect().width)) || r.width || 600);
+        const startWidthPct = parseFloat(el.style.width) || Math.round(((r.width / pageW) * 100) * 10) / 10;
+
         const ghost = el.cloneNode(true);
+        if (isGraph) {
+            ghost.querySelectorAll('.note-graph-float-bar, .note-graph-inline-editor, .note-graph-size-badge, .ni-h, .nt-grip').forEach(node => node.remove());
+            ghost.classList.remove('is-selected', 'drag-source', 'is-free', 'is-pressing');
+        }
         ghost.classList.add('drag-ghost');
+        ghost.style.position = 'fixed';
         ghost.style.width = r.width + 'px';
         ghost.style.left = r.left + 'px';
         ghost.style.top = r.top + 'px';
+        ghost.style.margin = '0';
         document.body.appendChild(ghost);
-        el.classList.add('drag-source');
-        drag = { el, ghost, dx: e.clientX - r.left, dy: e.clientY - r.top };
-        e.preventDefault();
+
+        el.classList.remove('is-pressing');
+        el.classList.add('drag-source', 'is-dragging');
+        document.body.classList.add('is-dragging-note-el');
+
+        drag = {
+            el,
+            ghost,
+            isGraph,
+            noteId: isGraph ? el.getAttribute('data-note-id') : null,
+            graphId: isGraph ? el.getAttribute('data-graph-id') : null,
+            pointerId: (e && e.pointerId !== undefined) ? e.pointerId : null,
+            dx: (e ? e.clientX : r.left) - r.left,
+            dy: (e ? e.clientY : r.top) - r.top,
+            startWidthPct
+        };
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
     }
 
     // Side-by-side placement: the element and a block share a row (flex).
@@ -536,44 +590,114 @@
         else if (kids.length === 0) row.remove();
     }
 
-    // Free placement: an image or table can be dropped anywhere inside the page.
+    // Free placement: an image, table, or graph can be dropped anywhere inside the A4 page.
     // It is positioned absolutely: left in % of the page width, top in px.
     function finishDrag(x, y) {
-        const { el, ghost, dx, dy } = drag;
+        if (!drag) return;
+        const { el, ghost, dx, dy, isGraph, noteId, graphId, startWidthPct } = drag;
         drag = null;
         ghost.remove();
-        el.classList.remove('drag-source');
-        const e = ed();
-        const er = e.getBoundingClientRect();
-        if (x < er.left - 60 || x > er.right + 60 || y < er.top - 40 || y > er.bottom + 200) return; // outside: stay
+        el.classList.remove('drag-source', 'is-dragging');
+        document.body.classList.remove('is-dragging-note-el');
 
-        // Where the ghost was released (the ghost is not scaled, so this is exact).
-        // Absolute children are measured from the editor's padding box, scrolled.
-        const originX = er.left + e.clientLeft;
-        const originY = er.top + e.clientTop;
-        const pageW = e.clientWidth || er.width;
-        const leftPx = x - dx - originX;
-        const topPx = y - dy - originY + e.scrollTop;
+        const utils = getGeometryUtils();
+        if (isGraph) {
+            const sheet = pageRef();
+            if (!sheet) return;
+            const sr = sheet.getBoundingClientRect();
+            const resolvedWidth = startWidthPct >= 99 ? 42 : startWidthPct;
+            let dropPos = null;
+            if (typeof utils.computeFreeDropPosition === 'function') {
+                dropPos = utils.computeFreeDropPosition({
+                    clientX: x,
+                    clientY: y,
+                    dx,
+                    dy,
+                    containerRect: sr,
+                    clientLeft: sheet.clientLeft || 0,
+                    clientTop: sheet.clientTop || 0,
+                    clientWidth: sheet.clientWidth || sr.width,
+                    scrollTop: sheet.scrollTop || 0,
+                    widthPct: resolvedWidth,
+                    minWidthPct: 25,
+                    maxWidthPct: 100,
+                    minTop: 0
+                });
+            } else if (!(x < sr.left - 60 || x > sr.right + 60 || y < sr.top - 40 || y > sr.bottom + 200)) {
+                const originX = sr.left + (sheet.clientLeft || 0);
+                const originY = sr.top + (sheet.clientTop || 0);
+                const pageW = sheet.clientWidth || sr.width;
+                const widthPct = Math.max(25, Math.min(100, resolvedWidth));
+                const maxLeft = Math.max(0, 100 - widthPct);
+                dropPos = {
+                    widthPct,
+                    leftPct: Math.max(0, Math.min(maxLeft, ((x - dx - originX) / pageW) * 100)),
+                    topPx: Math.max(0, Math.round(y - dy - originY + (sheet.scrollTop || 0)))
+                };
+            }
+            if (!dropPos) return;
+            if (typeof window.updateNoteGraphLayout === 'function' && graphId) {
+                window.updateNoteGraphLayout(noteId, graphId, {
+                    free: true,
+                    leftPct: dropPos.leftPct,
+                    topPx: dropPos.topPx,
+                    widthPercent: dropPos.widthPct
+                });
+            }
+            return;
+        }
+
+        const e = ed();
+        if (!e) return;
+        const er = e.getBoundingClientRect();
+        const rawWidthPct = (el.classList.contains('note-table-wrap') && parseFloat(el.style.width) >= 99)
+            ? 42
+            : (parseFloat(el.style.width) || 40);
+        const minTop = el.classList.contains('note-table-wrap') ? 14 : 0;
+        let dropPos = null;
+        if (typeof utils.computeFreeDropPosition === 'function') {
+            dropPos = utils.computeFreeDropPosition({
+                clientX: x,
+                clientY: y,
+                dx,
+                dy,
+                containerRect: er,
+                clientLeft: e.clientLeft,
+                clientTop: e.clientTop,
+                clientWidth: e.clientWidth,
+                scrollTop: e.scrollTop,
+                widthPct: rawWidthPct,
+                minWidthPct: 15,
+                maxWidthPct: 100,
+                minTop
+            });
+        } else if (!(x < er.left - 60 || x > er.right + 60 || y < er.top - 40 || y > er.bottom + 200)) {
+            const originX = er.left + e.clientLeft;
+            const originY = er.top + e.clientTop;
+            const pageW = e.clientWidth || er.width;
+            const widthPct = Math.max(15, Math.min(100, rawWidthPct));
+            const maxLeft = Math.max(0, 100 - widthPct);
+            dropPos = {
+                widthPct,
+                leftPct: Math.max(0, Math.min(maxLeft, (x - dx - originX) / pageW * 100)),
+                topPx: Math.max(minTop, Math.round(y - dy - originY + e.scrollTop))
+            };
+        }
+        if (!dropPos) return; // outside: stay
 
         const oldParent = el.parentElement;
         el.remove();
         if (oldParent && isRow(oldParent)) tidyRow(oldParent);
 
-        if (el.classList.contains('note-table-wrap') && parseFloat(el.style.width) >= 99) {
-            el.style.width = '42%';
-            el.dataset.w = '42';
+        if (el.classList.contains('note-table-wrap')) {
+            el.dataset.w = String(Math.round(dropPos.widthPct));
         }
-        const widthPct = Math.max(15, Math.min(100, parseFloat(el.style.width) || 40));
-        el.style.width = widthPct.toFixed(1) + '%';
+        el.style.width = dropPos.widthPct.toFixed(1) + '%';
         el.style.maxWidth = '100%';
-        const maxLeft = Math.max(0, 100 - widthPct);
-        const leftPct = Math.max(0, Math.min(maxLeft, leftPx / pageW * 100));
-        const minTop = el.classList.contains('note-table-wrap') ? 14 : 0;
-
         el.classList.add('is-free');
         el.style.position = 'absolute';
-        el.style.left = leftPct.toFixed(2) + '%';
-        el.style.top = Math.max(minTop, Math.round(topPx)) + 'px';
+        el.style.left = dropPos.leftPct.toFixed(2) + '%';
+        el.style.top = dropPos.topPx + 'px';
         el.style.margin = '0';
         e.appendChild(el);
         syncNote();
@@ -600,7 +724,22 @@
 
     document.addEventListener('dblclick', (e) => {
         const el = e.target.closest && e.target.closest('.is-free');
-        if (el && ed() && ed().contains(el)) toFlow(el);
+        if (!el) return;
+        if (el.classList.contains('note-graph-card')) {
+            if (e.target.closest && e.target.closest('.note-graph-float-bar, .note-graph-inline-editor, .ni-h, .nt-grip')) return;
+            const sheet = pageRef();
+            if (sheet && sheet.contains(el) && typeof window.updateNoteGraphLayout === 'function') {
+                e.preventDefault();
+                e.stopPropagation();
+                window.updateNoteGraphLayout(el.getAttribute('data-note-id'), el.getAttribute('data-graph-id'), {
+                    free: false,
+                    leftPct: null,
+                    topPx: null
+                });
+            }
+            return;
+        }
+        if (ed() && ed().contains(el)) toFlow(el);
     });
 
     // ---------- delete controls + Undo for images and tables ----------
@@ -727,15 +866,54 @@
     }
     window.decorateNoteEditorBlocks = decorateNoteEditorBlocks;
 
-    // ---------- events (delegated, so saved notes keep working after a reload) ----------
-    document.addEventListener('pointerdown', (e) => {
-        const e0 = ed();
-        if (!e0) return;
+    // ---------- unified Pointer Events controller (images, tables, graphs) ----------
+    function blurEditableIfFocused() {
+        const active = document.activeElement;
+        if (!active || active === document.body || active === document.documentElement) return;
+        const tag = (active.tagName || '').toUpperCase();
+        if (active.id === 'wordRichEditor' || active.isContentEditable || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+            if (!active.closest || !active.closest('.note-graph-inline-editor')) {
+                try { active.blur(); } catch (_) {}
+            }
+        }
+    }
 
-        if (!e0.contains(e.target)) {
+    function cancelActiveDrag() {
+        clearPressState();
+        if (drag) {
+            if (drag.ghost) drag.ghost.remove();
+            if (drag.el) drag.el.classList.remove('drag-source', 'is-dragging');
+            drag = null;
+        }
+        document.body.classList.remove('is-dragging-note-el');
+    }
+    window.cancelActiveNoteDrag = cancelActiveDrag;
+
+    function onPointerDown(e) {
+        if (document.body && document.body.classList && document.body.classList.contains('ssp-printing-pdf')) {
+            cancelActiveDrag();
+            clearNoteSelection();
+            return;
+        }
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+        const sheet = pageRef();
+        const e0 = ed();
+        if (!sheet && !e0) return;
+        const container = sheet || e0;
+
+        if (!container.contains(e.target)) {
             if (!(e.target.closest && e.target.closest('#noteDeleteUndoBar'))) {
+                clearPressState();
                 clearNoteSelection();
             }
+            return;
+        }
+
+        const graphCardFromTool = e.target.closest && e.target.closest('.note-graph-float-bar, .note-graph-inline-editor');
+        if (graphCardFromTool) {
+            const gCard = graphCardFromTool.closest(GRAPH_BLOCK_SELECTOR);
+            if (gCard) selectNoteBlock(gCard);
             return;
         }
 
@@ -758,6 +936,7 @@
 
         const handle = e.target.closest && e.target.closest('.ni-h');
         if (handle) {
+            if (handle.closest(GRAPH_BLOCK_SELECTOR)) return;
             const box = handle.closest(BLOCK_SELECTOR);
             if (box) {
                 selectNoteBlock(box);
@@ -768,22 +947,36 @@
 
         const grip = e.target.closest && e.target.closest('.nt-grip');
         if (grip) {
-            const tableWrap = grip.closest('.note-table-wrap');
-            if (tableWrap) {
-                selectNoteBlock(tableWrap);
-                startDrag(e, tableWrap);
+            const dragBox = grip.closest('.note-table-wrap, .note-graph-card');
+            if (dragBox) {
+                blurEditableIfFocused();
+                clearPressState();
+                selectNoteBlock(dragBox);
+                startDrag(e, dragBox);
             }
             return;
         }
 
-        const fig = e.target.closest && e.target.closest(IMG_BLOCK_SELECTOR);
-        if (fig) {
-            selectNoteBlock(fig);
-            pressEl = fig;
+        const pressTarget = e.target.closest && e.target.closest('.note-img, .note-inserted-image-block, .note-graph-card');
+        if (pressTarget) {
+            blurEditableIfFocused();
+            selectNoteBlock(pressTarget);
+            clearPressState();
+            pressEl = pressTarget;
+            pressPointerId = e.pointerId;
             pressX = e.clientX;
             pressY = e.clientY;
-            clearTimeout(pressTimer);
-            pressTimer = setTimeout(() => { if (pressEl === fig) startDrag(e, fig); pressEl = null; }, LONG_PRESS_MS);
+            pressLastX = e.clientX;
+            pressLastY = e.clientY;
+            pressTolerance = (e.pointerType === 'touch' || e.pointerType === 'pen') ? 12 : 8;
+            pressTarget.classList.add('is-pressing');
+            const pType = e.pointerType;
+            const pId = e.pointerId;
+            pressTimer = setTimeout(() => {
+                if (pressEl !== pressTarget) return;
+                clearPressState();
+                startDrag({ pointerId: pId, pointerType: pType, clientX: pressLastX, clientY: pressLastY }, pressTarget);
+            }, LONG_PRESS_MS);
             return;
         }
 
@@ -793,9 +986,12 @@
             return;
         }
 
-        // Clicked inside editor text/whitespace outside any image or table -> deselect immediately
+        // Clicked/tapped inside editor text/whitespace outside any block -> deselect immediately
+        clearPressState();
         clearNoteSelection();
-    });
+    }
+
+    document.addEventListener('pointerdown', onPointerDown);
 
     document.addEventListener('dblclick', (e) => {
         const e0 = ed();
@@ -826,6 +1022,7 @@
 
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
+            cancelActiveDrag();
             clearNoteSelection();
         }
     });
@@ -842,7 +1039,7 @@
         deleteNoteBlock(box, kind);
     });
 
-    document.addEventListener('pointermove', (e) => {
+    function onPointerMove(e) {
         if (resizing) {
             const { box, isTable, innerTarget, corner, startX, startY, startW, startH, aspectRatio, edW, minPct, maxPct, minH, maxH } = resizing;
             const res = getGeometryUtils().computeBoxResize({
@@ -886,26 +1083,80 @@
             return;
         }
         if (drag) {
+            if (drag.pointerId != null && e.pointerId != null && e.pointerId !== drag.pointerId) return;
             drag.ghost.style.left = (e.clientX - drag.dx) + 'px';
             drag.ghost.style.top = (e.clientY - drag.dy) + 'px';
             return;
         }
-        if (pressEl && Math.hypot(e.clientX - pressX, e.clientY - pressY) > 8) {
-            clearTimeout(pressTimer);
-            pressEl = null;
+        if (pressEl) {
+            if (pressPointerId != null && e.pointerId != null && e.pointerId !== pressPointerId) return;
+            pressLastX = e.clientX;
+            pressLastY = e.clientY;
+            if (Math.hypot(e.clientX - pressX, e.clientY - pressY) > pressTolerance) {
+                clearPressState();
+            }
+        }
+    }
+
+    function onTouchMove(e) {
+        if (!drag && !resizing && !rotating) return;
+        if (e.cancelable) e.preventDefault();
+        if (drag && e.touches && e.touches[0]) {
+            drag.ghost.style.left = (e.touches[0].clientX - drag.dx) + 'px';
+            drag.ghost.style.top = (e.touches[0].clientY - drag.dy) + 'px';
+        }
+    }
+
+    function onPointerUp(e) {
+        if (pressEl && (pressPointerId == null || e.pointerId == null || e.pointerId === pressPointerId)) {
+            clearPressState();
+        }
+        if (resizing) { resizing = null; syncNote(); return; }
+        if (rotating) { rotating = null; syncNote(); return; }
+        if (drag) {
+            if (drag.pointerId != null && e.pointerId != null && e.pointerId !== drag.pointerId) return;
+            finishDrag(e.clientX, e.clientY);
+        }
+    }
+
+    function onPointerCancel(e) {
+        if (pressEl && (pressPointerId == null || !e || e.pointerId == null || e.pointerId === pressPointerId)) {
+            clearPressState();
+        }
+        if (resizing || rotating) {
+            resizing = null;
+            rotating = null;
+        }
+        if (drag && (!e || drag.pointerId == null || e.pointerId == null || e.pointerId === drag.pointerId)) {
+            cancelActiveDrag();
+        }
+    }
+
+    document.addEventListener('pointermove', onPointerMove);
+    document.addEventListener('touchmove', onTouchMove, { passive: false });
+    document.addEventListener('pointerup', onPointerUp);
+    document.addEventListener('pointercancel', onPointerCancel);
+
+    document.addEventListener('focusin', (e) => {
+        const t = e.target;
+        if (!t) return;
+        const tag = (t.tagName || '').toUpperCase();
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.id === 'wordRichEditor') {
+            cancelActiveDrag();
         }
     });
 
-    document.addEventListener('pointerup', (e) => {
-        clearTimeout(pressTimer);
-        pressEl = null;
-        if (resizing) { resizing = null; syncNote(); return; }
-        if (rotating) { rotating = null; syncNote(); return; }
-        if (drag) finishDrag(e.clientX, e.clientY);
+    document.addEventListener('dragstart', (e) => {
+        if (e.target && e.target.closest && e.target.closest('.note-img, .note-table-wrap, .note-graph-card')) {
+            e.preventDefault();
+        }
     });
 
     document.addEventListener('contextmenu', (e) => {
-        if (e.target.closest && e.target.closest('.note-img, .nt-grip')) e.preventDefault();
+        if (e.target && e.target.closest && e.target.closest('.note-graph-inline-editor input, .note-graph-inline-editor textarea')) return;
+        if (e.target && e.target.closest && e.target.closest('.note-img, .nt-grip, .note-graph-card')) {
+            e.preventDefault();
+        }
     });
 
     // Remove stray handles left by older versions of the editor and ensure selection/delete controls stay attached.

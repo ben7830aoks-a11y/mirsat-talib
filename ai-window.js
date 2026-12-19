@@ -279,11 +279,15 @@
                 ? 'background:rgba(37,99,235,0.12); color:#0f172a; margin-inline-start:auto; border-end-start-radius:4px;'
                 : 'background:var(--ds-card, #ffffff); color:#0f172a; border:1px solid var(--ds-border, rgba(100,116,139,0.22)); border-start-end-radius:4px;');
 
-        const label = document.createElement('strong');
-        label.style.color = isUser ? '#1d4ed8' : '#059669';
-        label.textContent = who + ': ';
+        const cleanWho = String(who || '').replace(/^[:\s]+|[:\s]+$/g, '') || (isUser ? 'أنت' : 'المساعد');
+        const label = document.createElement('div');
+        label.className = 'ai-msg-author ' + (isUser ? 'is-user' : 'is-ai');
+        label.setAttribute('dir', 'auto');
+        label.textContent = cleanWho;
 
-        const body = document.createElement('span');
+        const body = document.createElement('div');
+        body.className = 'ai-msg-body';
+        body.setAttribute('dir', 'auto');
         body.innerHTML = html;
 
         row.append(label, body);
@@ -413,7 +417,7 @@
                     if (thinking) { thinking.remove(); thinking = null; }
                     if (!streamBubble) {
                         streamBubble = bubble('المساعد', '', false);
-                        streamBody = streamBubble ? streamBubble.querySelector('span') : null;
+                        streamBody = streamBubble ? streamBubble.querySelector('.ai-msg-body') : null;
                     }
                     if (streamBody) {
                         streamBody.innerHTML = toSafeHtml(accumulated);

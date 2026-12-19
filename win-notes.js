@@ -3,13 +3,14 @@
         let isWordFullscreen = false;
         let wordAutoSaveTimer = null;
         let selectedGraphId = null;
-        let graphSelectionListenersBound = false;
         let activeGraphResize = null;
-        let activeGraphDrag = null;
-        let graphPressState = null;
-        let graphSuppressNextClick = false;
-        const GRAPH_LONG_PRESS_MS = 400;
-        const GRAPH_PRESS_MOVE_TOLERANCE_PX = 8;
+
+        function getGraphPageRef() {
+            return document.getElementById('notePageSheet') || document.getElementById('noteGraphAttachments');
+        }
+        window.isNoteGraphResizing = function () {
+            return Boolean(activeGraphResize);
+        };
 
         function getEditorElement() {
             return document.getElementById('wordRichEditor');
@@ -160,152 +161,11 @@
             return { ok, quotaError };
         }
 
-        function cancelGraphPress() {
-            if (!graphPressState) return;
-            clearTimeout(graphPressState.timer);
-            if (graphPressState.card) graphPressState.card.classList.remove('is-pressing');
-            graphPressState = null;
-        }
-
-        function clearGraphSnapGuides() {
-            const container = document.getElementById('noteGraphAttachments');
-            if (!container) return;
-            container.querySelectorAll('.graph-snap-guide').forEach(el => el.remove());
-        }
-
-        function renderGraphSnapGuides(container, guides, cardRect, stageRect, sheetRect) {
-            if (!container) return;
-            clearGraphSnapGuides();
-            if (!guides) return;
-            const cRect = container.getBoundingClientRect();
-            const makeGuide = (cls, styleCss) => {
-                const line = document.createElement('div');
-                line.className = `graph-snap-guide ${cls} no-print`;
-                line.setAttribute('aria-hidden', 'true');
-                line.style.cssText = styleCss;
-                container.appendChild(line);
-            };
-            if (guides.left) {
-                makeGuide('is-vertical', `left:${Math.round(sheetRect.left - cRect.left)}px;top:0;bottom:0;`);
-            }
-            if (guides.right) {
-                makeGuide('is-vertical', `left:${Math.round(sheetRect.right - cRect.left)}px;top:0;bottom:0;`);
-            }
-            if (guides.centerX) {
-                makeGuide('is-vertical is-center', `left:${Math.round((sheetRect.left + sheetRect.width / 2) - cRect.left)}px;top:0;bottom:0;`);
-            }
-            if (guides.originY && stageRect && cardRect) {
-                const originMidY = (stageRect.top - cRect.top) + (cardRect.height / 2);
-                makeGuide('is-horizontal', `top:${Math.round(originMidY)}px;left:0;right:0;`);
-            }
-        }
-
-        function cancelGraphDrag(restorePosition) {
-            if (!activeGraphDrag) return;
-            const d = activeGraphDrag;
-            activeGraphDrag = null;
-            clearGraphSnapGuides();
-            if (d.card) {
-                d.card.classList.remove('drag-source', 'is-dragging', 'is-pressing');
-                if (restorePosition) {
-                    const rx = d.startOffsetX || 0;
-                    const ry = d.startOffsetY || 0;
-                    d.card.style.transform = (rx !== 0 || ry !== 0) ? `translate(${rx}px, ${ry}px)` : '';
-                }
-                if (typeof d.card.releasePointerCapture === 'function' && d.pointerId != null) {
-                    try { d.card.releasePointerCapture(d.pointerId); } catch (_) {}
-                }
-            }
-            if (d.sizeBadge) d.sizeBadge.classList.add('hidden');
-            if (d.stage) d.stage.classList.remove('is-dragging');
-            const container = document.getElementById('noteGraphAttachments');
-            if (container) container.classList.remove('is-dragging-graph');
-        }
-
-        function startGraphDrag(noteId, graphId, stage, card, pointerId, clientX, clientY, startOffsetX, startOffsetY) {
-            if (activeGraphDrag || activeGraphResize) return;
-            if (document.body && document.body.classList && document.body.classList.contains('ssp-printing-pdf')) return;
-            if (!card || !stage || !card.isConnected) return;
-
-            const container = document.getElementById('noteGraphAttachments');
-            if (!container) return;
-
-            setSelectedGraphId(graphId);
-            const cardRect = card.getBoundingClientRect();
-            const stageRect = stage.getBoundingClientRect();
-            const sheetEl = document.getElementById('wordRichEditor') || container;
-            const sheetRect = sheetEl.getBoundingClientRect();
-            const sizeBadge = card.querySelector('.note-graph-size-badge');
-
-            const baseLeft = cardRect.left - (startOffsetX || 0);
-            card.classList.remove('is-pressing');
-            card.classList.add('is-dragging');
-            stage.classList.add('is-dragging');
-            container.classList.add('is-dragging-graph');
-            if (typeof card.setPointerCapture === 'function' && pointerId != null) {
-                try { card.setPointerCapture(pointerId); } catch (_) {}
-            }
-            if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-                try { navigator.vibrate(25); } catch (_) {}
-            }
-
-            activeGraphDrag = {
-                noteId,
-                graphId: String(graphId),
-                container,
-                stage,
-                card,
-                sizeBadge,
-                pointerId,
-                startClientX: clientX,
-                startClientY: clientY,
-                startOffsetX: Number(startOffsetX) || 0,
-                startOffsetY: Number(startOffsetY) || 0,
-                currentX: Number(startOffsetX) || 0,
-                currentY: Number(startOffsetY) || 0,
-                baseLeft,
-                cardWidth: cardRect.width,
-                cardRect,
-                stageRect,
-                sheetRect,
-                moved: false
-            };
-        }
-
-        function applyGraphDragMove(clientX, clientY) {
-            if (!activeGraphDrag) return;
-            const d = activeGraphDrag;
-            const rawX = d.startOffsetX + (clientX - d.startClientX);
-            const rawY = d.startOffsetY + (clientY - d.startClientY);
-            const utils = window.NoteGraphPdfUtils;
-            const snapped = (utils && typeof utils.computeGraphSnapOffset === 'function')
-                ? utils.computeGraphSnapOffset({
-                    rawX,
-                    rawY,
-                    baseLeft: d.baseLeft,
-                    cardWidth: d.cardWidth,
-                    sheetLeft: d.sheetRect.left,
-                    sheetWidth: d.sheetRect.width,
-                    snapThreshold: 8
-                })
-                : { x: Math.round(rawX * 10) / 10, y: Math.round(rawY * 10) / 10, guides: { left: false, right: false, centerX: false, originY: false } };
-
-            d.currentX = snapped.x;
-            d.currentY = snapped.y;
-            d.moved = d.moved || Math.hypot(clientX - d.startClientX, clientY - d.startClientY) > 2;
-            d.card.style.transform = (snapped.x !== 0 || snapped.y !== 0) ? `translate(${snapped.x}px, ${snapped.y}px)` : '';
-            d.card.classList.toggle('has-offset', snapped.x !== 0 || snapped.y !== 0);
-            renderGraphSnapGuides(d.container, snapped.guides, d.cardRect, d.stageRect, d.sheetRect);
-
-            if (d.sizeBadge) {
-                const tag = snapped.guides.centerX ? ' • وسط' : (snapped.guides.left ? ' • هامش يسار' : (snapped.guides.right ? ' • هامش يمين' : ''));
-                d.sizeBadge.textContent = `x: ${Math.round(snapped.x)}px, y: ${Math.round(snapped.y)}px${tag}`;
-                d.sizeBadge.classList.remove('hidden');
-            }
-        }
-
         function setSelectedGraphId(graphId) {
             selectedGraphId = graphId ? String(graphId) : null;
+            if (selectedGraphId && typeof window.clearNoteSelection === 'function') {
+                window.clearNoteSelection({ keepGraph: true });
+            }
             const container = document.getElementById('noteGraphAttachments');
             if (!container) return;
             container.querySelectorAll('.note-graph-card').forEach((card) => {
@@ -316,94 +176,13 @@
                     if (ed) ed.classList.add('hidden');
                 }
             });
-            container.classList.toggle('has-selected-graph', Boolean(selectedGraphId));
         }
         window.setSelectedGraphId = setSelectedGraphId;
         window.getSelectedGraphId = function () { return selectedGraphId; };
 
-        function bindGraphSelectionDismissListeners() {
-            if (graphSelectionListenersBound) return;
-            graphSelectionListenersBound = true;
-            document.addEventListener('pointerdown', (ev) => {
-                if (activeGraphResize || activeGraphDrag) return;
-                if (!selectedGraphId) return;
-                const target = ev.target;
-                if (!target || typeof target.closest !== 'function') {
-                    cancelGraphPress();
-                    setSelectedGraphId(null);
-                    return;
-                }
-                const insideCard = target.closest('.note-graph-card');
-                if (insideCard && String(insideCard.getAttribute('data-graph-id')) === selectedGraphId) {
-                    return;
-                }
-                cancelGraphPress();
-                setSelectedGraphId(null);
-            }, true);
-
-            document.addEventListener('pointermove', (ev) => {
-                if (activeGraphDrag) {
-                    ev.preventDefault();
-                    applyGraphDragMove(ev.clientX, ev.clientY);
-                    return;
-                }
-                if (graphPressState) {
-                    const dist = Math.hypot(ev.clientX - graphPressState.startX, ev.clientY - graphPressState.startY);
-                    // On desktop mouse, moving > 4px starts free-drag immediately without waiting 400ms
-                    if (graphPressState.pointerType === 'mouse' && dist > 4) {
-                        const ps = graphPressState;
-                        cancelGraphPress();
-                        startGraphDrag(ps.noteId, ps.graphId, ps.stage, ps.card, ps.pointerId, ps.startX, ps.startY, ps.startOffsetX, ps.startOffsetY);
-                        applyGraphDragMove(ev.clientX, ev.clientY);
-                        return;
-                    }
-                    // On touch/pen, early movement/scroll cancels the long-press cleanly
-                    if (dist > GRAPH_PRESS_MOVE_TOLERANCE_PX) {
-                        cancelGraphPress();
-                    }
-                }
-            }, { passive: false });
-
-            const finishGraphPointer = (ev, cancelled) => {
-                if (graphPressState) cancelGraphPress();
-                if (!activeGraphDrag) return;
-                const { noteId, graphId, currentX, currentY, moved } = activeGraphDrag;
-                cancelGraphDrag(cancelled);
-                if (moved) {
-                    graphSuppressNextClick = true;
-                    setTimeout(() => { graphSuppressNextClick = false; }, 120);
-                }
-                if (!cancelled && moved && typeof window.updateNoteGraphLayout === 'function') {
-                    window.updateNoteGraphLayout(noteId, graphId, { x: currentX, y: currentY });
-                }
-            };
-
-            document.addEventListener('pointerup', (ev) => finishGraphPointer(ev, false));
-            document.addEventListener('pointercancel', (ev) => finishGraphPointer(ev, true));
-
-            document.addEventListener('contextmenu', (ev) => {
-                if (graphPressState || activeGraphDrag) {
-                    ev.preventDefault();
-                    return;
-                }
-                if (ev.target && ev.target.closest && ev.target.closest('.note-graph-card')) {
-                    ev.preventDefault();
-                }
-            });
-
-            document.addEventListener('keydown', (ev) => {
-                if (ev.key === 'Escape') {
-                    const hadActive = Boolean(selectedGraphId || graphPressState || activeGraphDrag);
-                    if (graphPressState) cancelGraphPress();
-                    if (activeGraphDrag) cancelGraphDrag(true);
-                    if (selectedGraphId) setSelectedGraphId(null);
-                    if (hadActive) ev.stopPropagation();
-                }
-            });
-        }
-
-        function computeGraphResizeStep(handle, editorW, startW, startH, dx, dy, aspectRatio) {
+        function computeGraphResizeStep(handle, editorW, startW, startH, dx, dy, aspectRatio, maxPct) {
             const edUtils = window.NoteEditorUtils;
+            const boundMax = Number.isFinite(maxPct) ? maxPct : 100;
             if (edUtils && typeof edUtils.computeBoxResize === 'function') {
                 return edUtils.computeBoxResize({
                     handle,
@@ -413,7 +192,7 @@
                     dx,
                     dy,
                     minPct: 25,
-                    maxPct: 100,
+                    maxPct: boundMax,
                     aspectRatio
                 });
             }
@@ -421,7 +200,7 @@
             const rawPct = ((startW + signX * dx) / Math.max(120, editorW)) * 100;
             return {
                 mode: 'corner',
-                widthPct: Math.round(Math.min(100, Math.max(25, rawPct)) * 10) / 10,
+                widthPct: Math.round(Math.min(boundMax, Math.max(25, rawPct)) * 10) / 10,
                 heightPx: null
             };
         }
@@ -448,9 +227,14 @@
                     ev.stopPropagation();
                     if (selectedGraphId !== String(graphId)) setSelectedGraphId(graphId);
 
-                    const stageRect = stage.getBoundingClientRect();
+                    const isFree = card.classList.contains('is-free');
+                    const leftPct = isFree ? Math.max(0, parseFloat(card.style.left) || 0) : 0;
+                    const maxPct = isFree ? Math.max(25, 100 - leftPct) : 100;
+                    const pageEl = getGraphPageRef();
+                    const refEl = (isFree && pageEl) ? pageEl : stage;
+                    const refRect = refEl.getBoundingClientRect();
                     const cardRect = card.getBoundingClientRect();
-                    const editorW = Math.max(160, stageRect.width || 600);
+                    const editorW = Math.max(160, (refEl.clientWidth || refRect.width || 600));
                     const startW = Math.max(48, cardRect.width || editorW * 0.8);
                     const startH = Math.max(48, cardRect.height || 240);
                     const svgEl = imgWrap.querySelector('svg');
@@ -465,18 +249,19 @@
 
                     const startX = ev.clientX;
                     const startY = ev.clientY;
-                    let latestPct = Math.round(Math.min(100, Math.max(25, (startW / editorW) * 100)) * 10) / 10;
+                    let latestPct = Math.round(Math.min(maxPct, Math.max(25, (startW / editorW) * 100)) * 10) / 10;
                     const pointerId = ev.pointerId;
                     if (typeof h.setPointerCapture === 'function') {
                         try { h.setPointerCapture(pointerId); } catch (_) {}
                     }
                     activeGraphResize = { graphId, corner };
                     card.classList.add('is-resizing');
+                    document.body.classList.add('is-dragging-note-el');
 
                     const onMove = (moveEv) => {
                         const dx = moveEv.clientX - startX;
                         const dy = moveEv.clientY - startY;
-                        const res = computeGraphResizeStep(corner, editorW, startW, startH, dx, dy, aspectRatio);
+                        const res = computeGraphResizeStep(corner, editorW, startW, startH, dx, dy, aspectRatio, maxPct);
                         if (typeof res.widthPct === 'number' && Number.isFinite(res.widthPct)) {
                             latestPct = res.widthPct;
                             card.classList.add('is-resized');
@@ -507,6 +292,7 @@
                             try { h.releasePointerCapture(pointerId); } catch (_) {}
                         }
                         card.classList.remove('is-resizing');
+                        document.body.classList.remove('is-dragging-note-el');
                         if (sizeBadge) sizeBadge.classList.add('hidden');
                         activeGraphResize = null;
                         window.updateNoteGraphLayout(noteId, graphId, { widthPercent: latestPct });
@@ -521,8 +307,20 @@
             });
         }
 
+        function syncPageMinHeightForFreeGraphs() {
+            const pageEl = getGraphPageRef();
+            if (!pageEl) return;
+            const freeCards = Array.from(pageEl.querySelectorAll('.note-graph-card.is-free'));
+            if (!freeCards.length) {
+                pageEl.style.minHeight = '';
+                return;
+            }
+            const maxBottom = freeCards.reduce((acc, el) => Math.max(acc, el.offsetTop + el.offsetHeight + 32), 0);
+            pageEl.style.minHeight = maxBottom > 0 ? `${Math.max(780, Math.round(maxBottom))}px` : '';
+        }
+
         function renderNoteGraphAttachments(note) {
-            bindGraphSelectionDismissListeners();
+            if (typeof window.cancelActiveNoteDrag === 'function') window.cancelActiveNoteDrag();
             const container = document.getElementById('noteGraphAttachments');
             if (!container) return;
             const utils = window.NoteGraphPdfUtils;
@@ -534,14 +332,13 @@
             if (!graphs.length) {
                 selectedGraphId = null;
                 container.classList.add('hidden');
-                container.classList.remove('has-selected-graph');
+                syncPageMinHeightForFreeGraphs();
                 return;
             }
             if (selectedGraphId && !graphs.some(g => String(g.id) === selectedGraphId)) {
                 selectedGraphId = null;
             }
             container.classList.remove('hidden');
-            container.classList.toggle('has-selected-graph', Boolean(selectedGraphId));
 
             const listWrap = document.createElement('div');
             listWrap.className = 'note-graph-flow-list';
@@ -558,73 +355,50 @@
                 const isFullMode = displayMode === 'full';
                 const hasStructured = Boolean(g.xAxis || g.yAxis || (Array.isArray(g.points) && g.points.length));
 
-                const offsetX = (utils && typeof utils.normalizeGraphOffset === 'function') ? utils.normalizeGraphOffset(g.x, 800) : (Number(g.x) || 0);
-                const offsetY = (utils && typeof utils.normalizeGraphOffset === 'function') ? utils.normalizeGraphOffset(g.y, 1200) : (Number(g.y) || 0);
-                const hasOffset = offsetX !== 0 || offsetY !== 0;
+                const isFree = Boolean(g.free && Number.isFinite(Number(g.leftPct)) && Number.isFinite(Number(g.topPx)));
+                const freeLeftPct = isFree
+                    ? (utils && typeof utils.normalizeGraphLeftPct === 'function' ? utils.normalizeGraphLeftPct(g.leftPct, widthPct || 50) : Number(g.leftPct))
+                    : null;
+                const freeTopPx = isFree
+                    ? (utils && typeof utils.normalizeGraphTopPx === 'function' ? utils.normalizeGraphTopPx(g.topPx) : Number(g.topPx))
+                    : null;
 
                 // Outer LTR stage guarantees physical left/center/right alignment never flips under RTL
                 const stage = document.createElement('div');
-                stage.className = `note-graph-stage align-${align}${flow === 'wrap' ? ' is-wrap' : ''}`;
+                stage.className = `note-graph-stage align-${align}${!isFree && flow === 'wrap' ? ' is-wrap' : ''}`;
                 stage.setAttribute('dir', 'ltr');
 
                 const card = document.createElement('figure');
-                card.className = `note-graph-card mode-${displayMode} align-${align}${hasCustomWidth ? ' is-resized' : ''}${hasOffset ? ' has-offset' : ''}${selectedGraphId === gid ? ' is-selected' : ''}`;
+                card.className = `note-graph-card mode-${displayMode} align-${align}${hasCustomWidth ? ' is-resized' : ''}${isFree ? ' is-free' : ''}${selectedGraphId === gid ? ' is-selected' : ''}`;
                 card.setAttribute('dir', 'rtl');
+                card.setAttribute('data-note-id', String(note.id));
                 card.setAttribute('data-graph-id', gid);
                 card.setAttribute('data-align', align);
                 card.setAttribute('data-display-mode', displayMode);
                 card.setAttribute('data-flow', flow);
-                card.setAttribute('data-x', String(offsetX));
-                card.setAttribute('data-y', String(offsetY));
                 card.setAttribute('tabindex', '0');
+                card.setAttribute('draggable', 'false');
                 if (hasCustomWidth) {
                     card.style.width = `${widthPct}%`;
                 }
-                if (hasOffset) {
-                    card.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
+                if (isFree) {
+                    card.style.position = 'absolute';
+                    card.style.left = `${freeLeftPct.toFixed(2)}%`;
+                    card.style.top = `${Math.round(freeTopPx)}px`;
+                    card.style.margin = '0';
                 }
 
-                // Free-drag: immediate on desktop mouse drag, long-press (~400ms) on touch/pen
-                card.addEventListener('pointerdown', (ev) => {
-                    if (document.body && document.body.classList && document.body.classList.contains('ssp-printing-pdf')) return;
-                    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-                    if (ev.target && ev.target.closest && ev.target.closest('.note-graph-float-bar, .note-graph-inline-editor, .ni-h')) {
-                        return;
-                    }
-                    cancelGraphPress();
-                    const pId = ev.pointerId;
-                    const pType = ev.pointerType || 'mouse';
-                    const sx = ev.clientX;
-                    const sy = ev.clientY;
-                    let timer = null;
-                    if (pType !== 'mouse') {
-                        card.classList.add('is-pressing');
-                        timer = setTimeout(() => {
-                            if (!graphPressState || graphPressState.card !== card) return;
-                            graphPressState = null;
-                            startGraphDrag(note.id, gid, stage, card, pId, sx, sy, offsetX, offsetY);
-                        }, GRAPH_LONG_PRESS_MS);
-                    }
-                    graphPressState = { timer, graphId: gid, noteId: note.id, card, stage, pointerId: pId, pointerType: pType, startX: sx, startY: sy, startOffsetX: offsetX, startOffsetY: offsetY };
-                });
+                // Grip handle (matches .note-table-wrap .nt-grip; handled by unified note-editor-v2.js controller)
+                const grip = document.createElement('span');
+                grip.className = 'nt-grip no-print';
+                grip.setAttribute('contenteditable', 'false');
+                grip.title = 'اسحب لنقل المنحنى';
+                grip.textContent = '⠿ نقل';
+                card.appendChild(grip);
 
-                // Click-to-select behavior (like image blocks in a document editor)
-                card.addEventListener('click', (ev) => {
-                    if (graphSuppressNextClick) {
-                        ev.preventDefault();
-                        ev.stopPropagation();
-                        return;
-                    }
-                    if (ev.target && ev.target.closest && ev.target.closest('.note-graph-float-bar, .note-graph-inline-editor, .ni-h')) {
-                        return;
-                    }
-                    ev.stopPropagation();
-                    setSelectedGraphId(gid);
-                });
                 card.addEventListener('keydown', (ev) => {
                     if (ev.key === 'Escape') {
-                        cancelGraphPress();
-                        cancelGraphDrag(true);
+                        if (typeof window.cancelActiveNoteDrag === 'function') window.cancelActiveNoteDrag();
                         setSelectedGraphId(null);
                     } else if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === card) {
                         ev.preventDefault();
@@ -651,31 +425,18 @@
                 alignDefs.forEach((def) => {
                     const ab = document.createElement('button');
                     ab.type = 'button';
-                    ab.className = `ng-fb-btn${align === def.key ? ' is-active' : ''}`;
+                    ab.className = `ng-fb-btn${!isFree && align === def.key ? ' is-active' : ''}`;
                     ab.title = def.title;
                     ab.textContent = def.label;
                     ab.setAttribute('aria-label', def.title);
-                    ab.setAttribute('aria-pressed', align === def.key ? 'true' : 'false');
+                    ab.setAttribute('aria-pressed', !isFree && align === def.key ? 'true' : 'false');
                     ab.onclick = (ev) => {
                         ev.stopPropagation();
-                        window.updateNoteGraphLayout(note.id, gid, { align: def.key, x: 0 });
+                        window.updateNoteGraphLayout(note.id, gid, { align: def.key, free: false, leftPct: null, topPx: null });
                     };
                     alignGroup.appendChild(ab);
                 });
                 floatBar.appendChild(alignGroup);
-
-                if (hasOffset) {
-                    const resetPosBtn = document.createElement('button');
-                    resetPosBtn.type = 'button';
-                    resetPosBtn.className = 'ng-fb-btn ng-fb-text';
-                    resetPosBtn.title = 'إعادة ضبط موضع المنحنى (x=0, y=0)';
-                    resetPosBtn.textContent = '↺ الموضع';
-                    resetPosBtn.onclick = (ev) => {
-                        ev.stopPropagation();
-                        window.updateNoteGraphLayout(note.id, gid, { x: 0, y: 0 });
-                    };
-                    floatBar.appendChild(resetPosBtn);
-                }
 
                 const modeBtn = document.createElement('button');
                 modeBtn.type = 'button';
@@ -920,6 +681,7 @@
             });
 
             container.appendChild(listWrap);
+            requestAnimationFrame(syncPageMinHeightForFreeGraphs);
         }
         window.renderNoteGraphAttachments = renderNoteGraphAttachments;
 
@@ -950,12 +712,20 @@
             if (nextAlign === 'center' || (nextWidthPct !== null && nextWidthPct > 75)) {
                 nextFlow = 'block';
             }
-            const nextX = ('x' in p)
-                ? (utils && utils.normalizeGraphOffset ? utils.normalizeGraphOffset(p.x, 800) : (Number(p.x) || 0))
-                : (utils && utils.normalizeGraphOffset ? utils.normalizeGraphOffset(prev.x, 800) : (Number(prev.x) || 0));
-            const nextY = ('y' in p)
-                ? (utils && utils.normalizeGraphOffset ? utils.normalizeGraphOffset(p.y, 1200) : (Number(p.y) || 0))
-                : (utils && utils.normalizeGraphOffset ? utils.normalizeGraphOffset(prev.y, 1200) : (Number(prev.y) || 0));
+
+            const nextFree = ('free' in p) ? Boolean(p.free) : Boolean(prev.free);
+            let nextLeftPct = null;
+            let nextTopPx = null;
+            if (nextFree) {
+                const rawLeft = ('leftPct' in p) ? p.leftPct : prev.leftPct;
+                const rawTop = ('topPx' in p) ? p.topPx : prev.topPx;
+                nextLeftPct = (utils && utils.normalizeGraphLeftPct)
+                    ? utils.normalizeGraphLeftPct(rawLeft, nextWidthPct || 50)
+                    : (Number.isFinite(Number(rawLeft)) ? Number(rawLeft) : 0);
+                nextTopPx = (utils && utils.normalizeGraphTopPx)
+                    ? utils.normalizeGraphTopPx(rawTop)
+                    : (Number.isFinite(Number(rawTop)) ? Math.max(0, Math.round(Number(rawTop))) : 0);
+            }
 
             note.attachments[idx] = {
                 ...prev,
@@ -964,8 +734,9 @@
                 flow: nextFlow,
                 widthPercent: nextWidthPct,
                 widthCm: nextWidthCm,
-                x: nextX,
-                y: nextY,
+                free: nextFree,
+                leftPct: nextLeftPct,
+                topPx: nextTopPx,
                 updatedAt: Date.now()
             };
             note.updatedAt = Date.now();
@@ -1151,8 +922,7 @@
         function selectNote(id) {
             const note = notesList.find(n => n.id === id);
             if (!note) return;
-            cancelGraphPress();
-            cancelGraphDrag();
+            if (typeof window.cancelActiveNoteDrag === 'function') window.cancelActiveNoteDrag();
             selectedGraphId = null;
             activeNoteId = note.id;
             refreshDocSwitcherIfOpen();
@@ -1201,8 +971,7 @@
                 htmlContent: ''
             };
             notesList.unshift(newNote);
-            cancelGraphPress();
-            cancelGraphDrag();
+            if (typeof window.cancelActiveNoteDrag === 'function') window.cancelActiveNoteDrag();
             activeNoteId = newNote.id;
             selectedGraphId = null;
             saveNotesToStorage();
@@ -1503,8 +1272,8 @@
             if (!raw) return '';
             const tmp = document.createElement('div');
             tmp.innerHTML = raw;
-            tmp.querySelectorAll('.note-el-del-btn, .nt-grip, .ni-h, .ni-rot, .note-graph-float-bar, .note-graph-inline-editor, .note-graph-size-badge, .graph-card-actions, .graph-drop-indicator, .graph-snap-guide, .drag-ghost').forEach(el => el.remove());
-            tmp.querySelectorAll('.is-selected, .is-image-selected, .is-dragging, .is-pressing, .drag-source, .is-dragging-graph').forEach(el => el.classList.remove('is-selected', 'is-image-selected', 'is-dragging', 'is-pressing', 'drag-source', 'is-dragging-graph'));
+            tmp.querySelectorAll('.note-el-del-btn, .nt-grip, .ni-h, .ni-rot, .note-graph-float-bar, .note-graph-inline-editor, .note-graph-size-badge, .graph-card-actions, .drag-ghost').forEach(el => el.remove());
+            tmp.querySelectorAll('.is-selected, .is-image-selected, .drag-source').forEach(el => el.classList.remove('is-selected', 'is-image-selected', 'drag-source'));
             return tmp.innerHTML;
         }
 
@@ -1621,8 +1390,7 @@
                 return;
             }
             // Exit any active selection/press/drag before flushing and building print markup
-            cancelGraphPress();
-            cancelGraphDrag();
+            if (typeof window.cancelActiveNoteDrag === 'function') window.cancelActiveNoteDrag();
             setSelectedGraphId(null);
             // Keep active note edits flushed before reading notesList
             updateCurrentNoteContent();

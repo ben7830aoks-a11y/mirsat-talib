@@ -32,11 +32,11 @@
     <link rel="stylesheet" href="window-img2vid.css">
     <link rel="stylesheet" href="app-hub-styles.css">
     <link rel="stylesheet" href="styles.css">
-    <link rel="stylesheet" href="styles_1.css">
+    <link rel="stylesheet" href="styles_1.css?v=9">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="design-system.css?v=5">
+    <link rel="stylesheet" href="design-system.css?v=6">
     <meta name="description" content="مرساة طالب — منصة مجانية للطلاب: غرف مذاكرة بالصوت، رسائل خاصة وغروبات، مساعد ذكي AI، دفتر ملاحظات ذكي، حاسبة علمية ومعارك تعليمية.">
     <meta name="keywords" content="مرساة طالب, منصة طلابية, مذاكرة, دفتر ملاحظات ذكي, آلة حاسبة علمية, رسوم بيانية, مساعد ذكي للطلاب, معارك أسئلة, غرفة مذاكرة, Mersat Talib, Plateforme étudiante, calculatrice scientifique, bloc-notes intelligent">
     <meta name="author" content="مرساة طالب">
@@ -2206,32 +2206,67 @@
             </div>
 
             <div id="section-sharing" class="main-section hidden">
-                <div class="card">
-                    <div class="sp-header-row">
-                        <div>
-                            <h3 id="sharingTitle" style="font-size: 20px; color: var(--accent); margin-bottom: 4px;">🤝 مجتمع مشاركة مشاريع الطلاب</h3>
-                            <p id="sharingDesc" style="color: #64748b; font-size: 13px; margin: 0; line-height: 1.6;">استعرض مشاريع زملائك مع الصور والأكواد، استخدم الفلاتر للوصول السريع، وتفاعل بالتعليقات والإعجابات.</p>
-                        </div>
-                        <button type="button" class="btn" onclick="openShareModal()" style="width:auto; background:#10b981; font-size:13px; padding:10px 16px;">🚀 نشر مشروع جديد</button>
+                <div class="card sp-shell-card">
+                    <div class="sp-header-row sp-header-compact">
+                        <h3 id="sharingTitle" class="sp-page-title">مشاركة المشاريع</h3>
+                        <button type="button" class="btn sp-publish-btn" onclick="openShareModal()">+ نشر مشروع</button>
                     </div>
 
-                    <div class="sp-toolbar" id="shareFilterToolbar">
-                        <div class="sp-search-row">
-                            <input type="text" id="shareFilterSearch" class="sp-search-input" placeholder="ابحث بالعنوان، الوسوم، الطالب أو ID">
-                            <select id="shareFilterSort" class="sp-sort-select" aria-label="ترتيب المشاريع">
-                                <option value="newest">🕒 الأحدث أولاً</option>
-                                <option value="likes">👍 الأكثر إعجاباً</option>
-                                <option value="comments">💬 الأكثر تفاعلاً</option>
-                            </select>
-                            <button type="button" id="shareFilterHasImagesBtn" class="sp-toggle-pill">🖼️ بصور فقط</button>
-                            <button type="button" id="shareFilterMineBtn" class="sp-toggle-pill">👤 مشاريعي</button>
-                            <button type="button" id="shareFilterResetBtn" class="sp-reset-pill hidden">↺ مسح الفلاتر</button>
+                    <div class="sp-toolbar sp-toolbar-compact" id="shareFilterToolbar">
+                        <div class="sp-search-row sp-search-compact-row">
+                            <div class="sp-search-field">
+                                <svg class="sp-search-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+                                <input type="text" id="shareFilterSearch" class="sp-search-input" placeholder="ابحث في المشاريع..." aria-label="البحث في المشاريع">
+                            </div>
+                            <button type="button" id="shareFilterToggleBtn" class="sp-filter-icon-btn" aria-label="خيارات الفلترة والترتيب" aria-haspopup="dialog" aria-expanded="false" aria-controls="shareFilterSheet">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/></svg>
+                                <span id="shareFilterActiveDot" class="sp-filter-active-dot hidden" aria-hidden="true"></span>
+                            </button>
                         </div>
-                        <div class="sp-domain-pills" id="shareFilterDomainPills"></div>
-                        <div class="sp-filter-summary" id="shareFilterSummary"></div>
+
+                        <div id="shareFilterBackdrop" class="sp-sheet-backdrop hidden" aria-hidden="true"></div>
+                        <div id="shareFilterSheet" class="sp-filter-sheet hidden" role="dialog" aria-label="تصفية وترتيب المشاريع" dir="rtl">
+                            <div class="sp-sheet-head">
+                                <strong>تصفية وترتيب</strong>
+                                <button type="button" id="shareFilterSheetClose" class="sp-sheet-close" aria-label="إغلاق">✕</button>
+                            </div>
+                            <div class="sp-sheet-section">
+                                <label class="sp-sheet-label" for="shareFilterSort">الترتيب</label>
+                                <select id="shareFilterSort" class="sp-sort-select" aria-label="ترتيب المشاريع">
+                                    <option value="newest">الأحدث أولاً</option>
+                                    <option value="likes">الأكثر إعجاباً</option>
+                                    <option value="comments">الأكثر تفاعلاً</option>
+                                </select>
+                            </div>
+                            <div class="sp-sheet-section">
+                                <div class="sp-sheet-label">عرض سريع</div>
+                                <div class="sp-sheet-toggles">
+                                    <button type="button" id="shareFilterMineBtn" class="sp-toggle-pill">مشاريعي</button>
+                                    <button type="button" id="shareFilterHasImagesBtn" class="sp-toggle-pill">بصور فقط</button>
+                                </div>
+                            </div>
+                            <div class="sp-sheet-section">
+                                <div class="sp-sheet-label">المجالات</div>
+                                <div class="sp-domain-pills" id="shareFilterDomainPills"></div>
+                            </div>
+                            <div class="sp-sheet-foot">
+                                <button type="button" id="shareFilterResetBtn" class="sp-reset-pill hidden">مسح الفلاتر</button>
+                                <button type="button" id="shareFilterApplyBtn" class="sp-apply-pill">عرض النتائج</button>
+                            </div>
+                        </div>
                     </div>
 
                     <div id="sharedProjectsFeed" class="sp-feed-list"></div>
+
+                    <div id="spProjectDetailModal" class="sp-detail-backdrop hidden" role="dialog" aria-modal="true" aria-label="تفاصيل المشروع" dir="rtl">
+                        <div class="sp-detail-card">
+                            <div class="sp-detail-head">
+                                <strong id="spDetailTitle">تفاصيل المشروع</strong>
+                                <button type="button" id="spDetailCloseBtn" class="sp-sheet-close" aria-label="إغلاق">✕</button>
+                            </div>
+                            <div id="spDetailBody" class="sp-detail-body"></div>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -2859,16 +2894,16 @@
     <script src="state-i18n.js"></script>
     <script src="sync-security.js"></script>
     <script src="ui-core.js"></script>
-    <script src="note-graph-pdf-utils.js"></script>
+    <script src="note-graph-pdf-utils.js?v=9"></script>
     <script src="win-calc-graph.js"></script>
-    <script src="note-editor-utils.js"></script>
-    <script src="win-notes.js"></script>
+    <script src="note-editor-utils.js?v=9"></script>
+    <script src="win-notes.js?v=9"></script>
     <script src="note-pdf.js"></script>
     <script src="win-workshop.js"></script>
     <script src="share-project-utils.js"></script>
     <script src="social-actions-utils.js"></script>
     <script src="win-social-study.js"></script>
-    <script src="win-ai-ocr.js"></script>
+    <script src="win-ai-ocr.js?v=6"></script>
     <script src="bot-toggle-utils.js"></script>
     <script src="shell-bot.js"></script>
     <script src="bot-walker.js"></script>

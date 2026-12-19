@@ -347,10 +347,10 @@ test('PDF export honors physical LTR-safe alignment, resized SVG width, wrap flo
 
     // Editor chrome stripping removes handles, floating toolbar, size badge, inline editor, actions, drop indicator, drag ghost, and selection/drag classes
     const dirtyEditor = [
-        '<div class="note-graph-card is-selected is-dragging is-pressing drag-source" data-graph-id="g1">',
+        '<div class="note-graph-card is-selected is-free drag-source is-dragging is-pressing" style="position:absolute;left:22%;top:120px;" data-graph-id="g1">',
+        '<span class="nt-grip no-print">⠿ نقل</span>',
         '<div class="note-graph-float-bar no-print"><button>حذف</button></div>',
         '<div class="note-graph-size-badge no-print">60% • 11.4cm</div>',
-        '<div class="graph-drop-indicator no-print"></div>',
         '<div class="drag-ghost no-print">ghost</div>',
         '<span class="ni-h ni-br no-print"></span>',
         '<div class="note-graph-inline-editor no-print"><input /></div>',
@@ -361,15 +361,16 @@ test('PDF export honors physical LTR-safe alignment, resized SVG width, wrap flo
     const cleaned = utils.stripEditorUiChromeHtml(dirtyEditor);
     assert.doesNotMatch(cleaned, /note-graph-float-bar/);
     assert.doesNotMatch(cleaned, /note-graph-size-badge/);
-    assert.doesNotMatch(cleaned, /graph-drop-indicator/);
+    assert.doesNotMatch(cleaned, /nt-grip/);
     assert.doesNotMatch(cleaned, /drag-ghost/);
     assert.doesNotMatch(cleaned, /ni-h/);
     assert.doesNotMatch(cleaned, /note-graph-inline-editor/);
     assert.doesNotMatch(cleaned, /graph-card-actions/);
     assert.doesNotMatch(cleaned, /is-selected/);
+    assert.doesNotMatch(cleaned, /is-free/);
+    assert.doesNotMatch(cleaned, /drag-source/);
     assert.doesNotMatch(cleaned, /is-dragging/);
     assert.doesNotMatch(cleaned, /is-pressing/);
-    assert.doesNotMatch(cleaned, /drag-source/);
     assert.match(cleaned, /نص الملاحظة/);
 });
 
@@ -410,63 +411,47 @@ test('normalizeGraphOrder and sortGraphsByOrder preserve persisted drag order in
     assert.ok(posB > 0 && posC > posB && posA > posC, 'PDF must honor persisted graph order');
 });
 
-test('normalizeGraphOffset and computeGraphSnapOffset snap to sheet margins/center and PDF preserves translate(x,y)', () => {
-    assert.equal(utils.normalizeGraphOffset(null), 0);
-    assert.equal(utils.normalizeGraphOffset('bad'), 0);
-    assert.equal(utils.normalizeGraphOffset(-0), 0);
-    assert.equal(utils.normalizeGraphOffset(42.36), 42.4);
-    assert.equal(utils.normalizeGraphOffset(5000, 800), 800);
-    assert.equal(utils.normalizeGraphOffset(-5000, 1200), -1200);
+test('normalizeGraphLeftPct and normalizeGraphTopPx persist free placement and PDF preserves horizontal placement cleanly', () => {
+    assert.equal(utils.normalizeGraphLeftPct(null, 55), null);
+    assert.equal(utils.normalizeGraphLeftPct('bad', 55), null);
+    assert.equal(utils.normalizeGraphLeftPct(-10, 55), 0);
+    assert.equal(utils.normalizeGraphLeftPct(80, 55), 45);
+    assert.equal(utils.normalizeGraphLeftPct(24.567, 55), 24.57);
 
-    // Sheet: left=100, width=600 (center=400, right=700). Card: baseLeft=300, width=200 (centered at x=0)
-    const snapLeft = utils.computeGraphSnapOffset({
-        rawX: -195, rawY: 3, baseLeft: 300, cardWidth: 200, sheetLeft: 100, sheetWidth: 600, snapThreshold: 8
-    });
-    assert.equal(snapLeft.x, -200);
-    assert.equal(snapLeft.y, 0);
-    assert.equal(snapLeft.guides.left, true);
-    assert.equal(snapLeft.guides.originY, true);
-
-    const snapRight = utils.computeGraphSnapOffset({
-        rawX: 250, rawY: 45, baseLeft: 300, cardWidth: 200, sheetLeft: 100, sheetWidth: 600, snapThreshold: 8
-    });
-    assert.equal(snapRight.x, 200); // clamped to right sheet edge
-    assert.equal(snapRight.y, 45);
-    assert.equal(snapRight.guides.right, true);
-
-    const snapCenter = utils.computeGraphSnapOffset({
-        rawX: 5, rawY: -30, baseLeft: 300, cardWidth: 200, sheetLeft: 100, sheetWidth: 600, snapThreshold: 8
-    });
-    assert.equal(snapCenter.x, 0);
-    assert.equal(snapCenter.y, -30);
-    assert.equal(snapCenter.guides.centerX, true);
+    assert.equal(utils.normalizeGraphTopPx(null), null);
+    assert.equal(utils.normalizeGraphTopPx('bad'), null);
+    assert.equal(utils.normalizeGraphTopPx(-25), 0);
+    assert.equal(utils.normalizeGraphTopPx(148.6), 149);
+    assert.equal(utils.normalizeGraphTopPx(9000), 4000);
 
     const positioned = utils.buildGraphNotePayload({
         expression: 'x^2',
         points: [{ x: -2, y: 4 }, { x: 0, y: 0 }, { x: 2, y: 4 }],
         widthPercent: 55,
-        x: 36.5,
-        y: -18
+        free: true,
+        leftPct: 32.4,
+        topPx: 140
     });
     const note = utils.normalizeNoteRecord({ id: 202, title: 'موضع حر', attachments: [positioned.attachment] });
     const g = utils.getGraphAttachments(note)[0];
-    assert.equal(g.x, 36.5);
-    assert.equal(g.y, -18);
+    assert.equal(g.free, true);
+    assert.equal(g.leftPct, 32.4);
+    assert.equal(g.topPx, 140);
 
     const pdfHtml = utils.buildPdfDocumentMarkup([note], { title: 'امتحان' });
-    assert.match(pdfHtml, /transform:translate\(36\.5px,-18px\);/);
-    assert.match(pdfHtml, /data-x="36\.5" data-y="-18"/);
+    assert.match(pdfHtml, /margin-left:32\.4%;margin-right:auto;/);
+    assert.match(pdfHtml, /data-free="true" data-left-pct="32\.4" data-top-px="140"/);
     assert.match(pdfHtml, /break-inside:avoid/);
-
-    const stripped = utils.stripEditorUiChromeHtml('<div class="graph-snap-guide is-vertical no-print"></div><p>سؤال</p>');
-    assert.doesNotMatch(stripped, /graph-snap-guide/);
-    assert.match(stripped, /سؤال/);
+    assert.doesNotMatch(pdfHtml, /translate3d/);
 });
 
-test('Pipeline integration wiring exists in index.html, win-calc-graph.js, win-notes.js, notes-sync.js, and styles_1.css', () => {
+test('Pipeline integration wiring exists in index.html, win-calc-graph.js, win-notes.js, note-editor-v2.js, note-editor-utils.js, notes-sync.js, and styles_1.css', () => {
     const indexHtml = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf8');
     const calcJs = fs.readFileSync(path.resolve(__dirname, '../win-calc-graph.js'), 'utf8');
     const notesJs = fs.readFileSync(path.resolve(__dirname, '../win-notes.js'), 'utf8');
+    const editorV2Js = fs.readFileSync(path.resolve(__dirname, '../note-editor-v2.js'), 'utf8');
+    const editorUtilsJs = fs.readFileSync(path.resolve(__dirname, '../note-editor-utils.js'), 'utf8');
+    const graphPdfUtilsJs = fs.readFileSync(path.resolve(__dirname, '../note-graph-pdf-utils.js'), 'utf8');
     const syncJs = fs.readFileSync(path.resolve(__dirname, '../notes-sync.js'), 'utf8');
     const stylesCss = fs.readFileSync(path.resolve(__dirname, '../styles_1.css'), 'utf8');
 
@@ -494,14 +479,13 @@ test('Pipeline integration wiring exists in index.html, win-calc-graph.js, win-n
     assert.match(notesJs, /updateNoteGraphScale/);
     assert.match(notesJs, /updateNoteGraphLayout/);
     assert.match(notesJs, /reorderNoteGraph/);
-    assert.match(notesJs, /GRAPH_LONG_PRESS_MS\s*=\s*400/);
-    assert.match(notesJs, /startGraphDrag/);
-    assert.match(notesJs, /applyGraphDragMove/);
-    assert.match(notesJs, /computeGraphSnapOffset/);
-    assert.match(notesJs, /renderGraphSnapGuides/);
-    assert.match(notesJs, /cancelGraphDrag/);
-    assert.match(notesJs, /graph-snap-guide/);
-    assert.match(notesJs, /contextmenu/);
+    assert.match(notesJs, /data-note-id/);
+    assert.match(notesJs, /draggable.*false/);
+    assert.match(notesJs, /nt-grip/);
+    assert.match(notesJs, /is-free/);
+    assert.match(notesJs, /clearNoteSelection/);
+    assert.match(notesJs, /cancelActiveNoteDrag/);
+    assert.match(notesJs, /isNoteGraphResizing/);
     assert.match(notesJs, /selectedGraphId/);
     assert.match(notesJs, /setSelectedGraphId/);
     assert.match(notesJs, /Escape/);
@@ -515,23 +499,62 @@ test('Pipeline integration wiring exists in index.html, win-calc-graph.js, win-n
     assert.match(notesJs, /exportAllNotesAsPDF/);
     assert.match(notesJs, /QuotaExceededError/);
 
+    assert.match(editorUtilsJs, /computeFreeDropPosition/);
+    assert.match(editorV2Js, /computeFreeDropPosition/);
+    assert.match(editorV2Js, /LONG_PRESS_MS\s*=\s*450/);
+    assert.match(editorV2Js, /pageRef/);
+    assert.match(editorV2Js, /notePageSheet/);
+    assert.match(editorV2Js, /onPointerDown/);
+    assert.match(editorV2Js, /onPointerMove/);
+    assert.match(editorV2Js, /onPointerUp/);
+    assert.match(editorV2Js, /onPointerCancel/);
+    assert.match(editorV2Js, /onTouchMove/);
+    assert.match(editorV2Js, /startDrag/);
+    assert.match(editorV2Js, /finishDrag/);
+    assert.match(editorV2Js, /cancelActiveDrag/);
+    assert.match(editorV2Js, /cancelActiveNoteDrag/);
+    assert.match(editorV2Js, /setSelectedGraphId/);
+    assert.match(editorV2Js, /isNoteGraphResizing/);
+    assert.match(editorV2Js, /drag-ghost/);
+    assert.match(editorV2Js, /drag-source/);
+    assert.match(editorV2Js, /is-dragging/);
+    assert.match(editorV2Js, /is-pressing/);
+    assert.match(editorV2Js, /dragstart/);
+    assert.match(editorV2Js, /pointercancel/);
+    assert.match(editorV2Js, /dblclick/);
+
+    // Ensure removed custom graph-only drag/snap/two-finger/keyboard-blocker code does not remain
+    const forbiddenPattern = /graph-drag-ghost|graph-snap-guide|computeGraphSnapOffset|renderGraphSnapGuides|secondFingerTapState|armGraphMove|armedGraphMove|moveGraphToClientPoint|graphPressState|activeGraphDrag|startGraphDrag|finishGraphDrag|cancelGraphDrag|cancelGraphPress|isMobileKeyboardOpen/;
+    assert.doesNotMatch(notesJs, forbiddenPattern);
+    assert.doesNotMatch(editorV2Js, forbiddenPattern);
+    assert.doesNotMatch(graphPdfUtilsJs, forbiddenPattern);
+    assert.doesNotMatch(stylesCss, forbiddenPattern);
+
     assert.match(syncJs, /normalizeNoteRecord/);
     assert.match(syncJs, /loadNoteIntoEditor/);
 
     assert.match(stylesCss, /body\.ssp-printing-pdf/);
     assert.match(stylesCss, /\.graph-scale-controls/);
+    assert.match(stylesCss, /\.note-page-sheet\s*\{[^}]*position:\s*relative/);
+    assert.match(stylesCss, /\.note-graph-attachments\s*\{[^}]*position:\s*static/);
+    assert.doesNotMatch(stylesCss, /#wordRichEditor\s*\{[^}]*45vh/);
     assert.match(stylesCss, /\.note-graph-stage/);
+    assert.match(stylesCss, /\.note-graph-card\s*\{[^}]*touch-action:\s*auto/);
     assert.match(stylesCss, /\.note-graph-card\.is-selected/);
     assert.match(stylesCss, /\.note-graph-card\.is-pressing/);
-    assert.match(stylesCss, /\.note-graph-card\.is-dragging/);
-    assert.match(stylesCss, /\.graph-snap-guide/);
-    assert.match(stylesCss, /\.graph-drop-indicator/);
+    assert.match(stylesCss, /\.note-graph-card\.is-dragging[^}]*touch-action:\s*none/);
+    assert.match(stylesCss, /\.note-graph-card\s+\.nt-grip/);
+    assert.match(stylesCss, /\.note-graph-card\.is-free/);
+    assert.match(stylesCss, /\.note-graph-card\.drag-source/);
+    assert.match(stylesCss, /\.drag-ghost/);
     assert.match(stylesCss, /-webkit-touch-callout:\s*none/);
-    assert.match(stylesCss, /\.note-graph-float-bar/);
-    assert.match(stylesCss, /\.note-graph-svg-wrap svg/);
+    assert.match(stylesCss, /\.note-graph-float-bar[^}]*bottom:\s*-48px/);
+    assert.match(stylesCss, /\.note-graph-svg-wrap svg[^}]*pointer-events:\s*none/);
+    assert.match(stylesCss, /\.note-graph-img[^}]*pointer-events:\s*none/);
     assert.match(stylesCss, /\.note-graph-svg-wrap\.is-resized svg/);
     assert.match(stylesCss, /\.pdf-graph-svg-wrap:not\(\.is-resized\) svg/);
     assert.match(stylesCss, /\.pdf-graph-svg-wrap\.is-resized svg/);
     assert.match(stylesCss, /break-inside:\s*avoid/);
     assert.match(stylesCss, /unicode-bidi:\s*isolate/);
 });
+

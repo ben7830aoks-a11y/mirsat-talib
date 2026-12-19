@@ -170,61 +170,23 @@
             .map(entry => entry.g);
     }
 
-    function normalizeGraphOffset(raw, maxAbs) {
-        if (raw === null || raw === undefined || raw === '') return 0;
+    function normalizeGraphLeftPct(raw, widthPct) {
+        if (raw === null || raw === undefined || raw === '') return null;
         const n = Number(raw);
-        if (!Number.isFinite(n)) return 0;
-        const cap = Number.isFinite(Number(maxAbs)) && Number(maxAbs) > 0 ? Number(maxAbs) : 1200;
-        const clamped = Math.max(-cap, Math.min(cap, n));
-        const rounded = Math.round(clamped * 10) / 10;
+        if (!Number.isFinite(n)) return null;
+        const wp = normalizeGraphWidthPercent(widthPct) || MIN_GRAPH_WIDTH_PCT;
+        const maxLeft = Math.max(0, 100 - wp);
+        const clamped = Math.max(0, Math.min(maxLeft, n));
+        const rounded = Math.round(clamped * 100) / 100;
         return Object.is(rounded, -0) ? 0 : rounded;
     }
 
-    function computeGraphSnapOffset(opts) {
-        const o = opts || {};
-        const rawX = Number(o.rawX) || 0;
-        const rawY = Number(o.rawY) || 0;
-        const baseLeft = Number(o.baseLeft) || 0;
-        const cardWidth = Math.max(0, Number(o.cardWidth) || 0);
-        const sheetLeft = Number(o.sheetLeft) || 0;
-        const sheetWidth = Math.max(0, Number(o.sheetWidth) || 0);
-        const threshold = Math.max(0, Number.isFinite(Number(o.snapThreshold)) ? Number(o.snapThreshold) : 8);
-
-        let x = rawX;
-        let y = rawY;
-        const guides = { left: false, right: false, centerX: false, originY: false };
-
-        if (sheetWidth > 0 && cardWidth > 0) {
-            const minX = sheetLeft - baseLeft;
-            const maxX = (sheetLeft + sheetWidth - cardWidth) - baseLeft;
-            const centerXOffset = (sheetLeft + sheetWidth / 2 - cardWidth / 2) - baseLeft;
-
-            if (maxX >= minX) {
-                x = Math.max(minX, Math.min(maxX, x));
-            }
-
-            if (Math.abs(x - minX) <= threshold) {
-                x = minX;
-                guides.left = true;
-            } else if (Math.abs(x - maxX) <= threshold) {
-                x = maxX;
-                guides.right = true;
-            } else if (Math.abs(x - centerXOffset) <= threshold) {
-                x = centerXOffset;
-                guides.centerX = true;
-            }
-        }
-
-        if (Math.abs(y) <= threshold) {
-            y = 0;
-            guides.originY = true;
-        }
-
-        return {
-            x: normalizeGraphOffset(x, 800),
-            y: normalizeGraphOffset(y, 1200),
-            guides
-        };
+    function normalizeGraphTopPx(raw) {
+        if (raw === null || raw === undefined || raw === '') return null;
+        const n = Number(raw);
+        if (!Number.isFinite(n)) return null;
+        const clamped = Math.max(0, Math.min(4000, Math.round(n)));
+        return Object.is(clamped, -0) ? 0 : clamped;
     }
 
     function getGraphAlignMarginCss(align) {
@@ -690,8 +652,9 @@
         const widthPercent = normalizeGraphWidthPercent(src.widthPercent);
         const widthCm = normalizeGraphWidthCm(src.widthCm, widthPercent);
         const order = normalizeGraphOrder(src.order);
-        const x = normalizeGraphOffset(src.x, 800);
-        const y = normalizeGraphOffset(src.y, 1200);
+        const free = Boolean(src.free && src.leftPct !== null && src.leftPct !== undefined && Number.isFinite(Number(src.leftPct)));
+        const leftPct = free ? normalizeGraphLeftPct(src.leftPct, widthPercent || 50) : null;
+        const topPx = free ? normalizeGraphTopPx(src.topPx != null ? src.topPx : 0) : null;
 
         const attachment = {
             id,
@@ -717,8 +680,9 @@
             widthPercent,
             widthCm,
             order,
-            x,
-            y,
+            free,
+            leftPct,
+            topPx,
             format: svgMarkup ? 'svg' : (persistedSrc ? 'raster' : 'formula'),
             mime,
             width,
@@ -755,6 +719,9 @@
             flow,
             widthPercent,
             widthCm,
+            free,
+            leftPct,
+            topPx,
             imageDataUrl,
             attachment,
             createdAt
@@ -792,8 +759,9 @@
             const widthPercent = normalizeGraphWidthPercent(att.widthPercent);
             const widthCm = normalizeGraphWidthCm(att.widthCm, widthPercent);
             const order = normalizeGraphOrder(att.order);
-            const x = normalizeGraphOffset(att.x, 800);
-            const y = normalizeGraphOffset(att.y, 1200);
+            const free = Boolean(att.free && att.leftPct !== null && att.leftPct !== undefined && Number.isFinite(Number(att.leftPct)));
+            const leftPct = free ? normalizeGraphLeftPct(att.leftPct, widthPercent || 50) : null;
+            const topPx = free ? normalizeGraphTopPx(att.topPx != null ? att.topPx : 0) : null;
 
             return {
                 ...att,
@@ -820,8 +788,9 @@
                 widthPercent,
                 widthCm,
                 order,
-                x,
-                y,
+                free,
+                leftPct,
+                topPx,
                 format: svgMarkup ? 'svg' : ((imgSrc || urlSrc) ? 'raster' : 'formula'),
                 imageDataUrl: imgSrc.startsWith('data:') ? imgSrc : (isValidPersistableImageSrc(att.imageDataUrl) ? String(att.imageDataUrl).trim() : ''),
                 url: urlSrc,
@@ -1393,25 +1362,26 @@
                 : `<div class="pdf-image-fallback-notice" dir="rtl" style="border:1px dashed #d97706;background:#fffbeb;color:#92400e;border-radius:8px;padding:10px 14px;font-size:12px;text-align:center;">⚠️ تم حفظ المعادلة بدون صورة للمنحنى.</div>`;
         }
 
+        const isFree = Boolean(g.free && g.leftPct !== null && Number.isFinite(Number(g.leftPct)));
+        const freeLeftPct = isFree ? normalizeGraphLeftPct(g.leftPct, widthPct || 50) : null;
+        const freeTopPx = isFree ? normalizeGraphTopPx(g.topPx != null ? g.topPx : 0) : null;
+
         const figureWidthCss = hasCustomWidth ? `width:${widthPct}%;` : 'width:fit-content;max-width:100%;';
         const figureChromeCss = isFullMode
             ? 'padding:10px;border:1px solid #cbd5e1;border-radius:10px;'
             : 'padding:2px;border:none;border-radius:0;';
-        const canWrap = (g.flow === 'wrap' && align !== 'center' && hasCustomWidth && widthPct <= 75);
-        const floatCss = canWrap
-            ? `float:${align};margin:6px ${align === 'left' ? '14px 10px 0' : '0 10px 14px'};`
-            : `${alignMarginCss}`;
-
-        const offsetX = normalizeGraphOffset(g.x, 800);
-        const offsetY = normalizeGraphOffset(g.y, 1200);
-        const hasOffset = offsetX !== 0 || offsetY !== 0;
-        const transformCss = hasOffset ? `transform:translate(${offsetX}px,${offsetY}px);` : '';
+        const canWrap = (!isFree && g.flow === 'wrap' && align !== 'center' && hasCustomWidth && widthPct <= 75);
+        const placementCss = isFree
+            ? `margin-left:${freeLeftPct}%;margin-right:auto;`
+            : (canWrap
+                ? `float:${align};margin:6px ${align === 'left' ? '14px 10px 0' : '0 10px 14px'};`
+                : `${alignMarginCss}`);
 
         const stageClass = `pdf-graph-stage align-${align}${canWrap ? ' is-wrap' : ''}`;
-        const figureClass = `pdf-graph-card mode-${g.displayMode} align-${align}${hasCustomWidth ? ' is-resized' : ''}${hasOffset ? ' has-offset' : ''}`;
+        const figureClass = `pdf-graph-card mode-${g.displayMode} align-${align}${hasCustomWidth ? ' is-resized' : ''}${isFree ? ' is-free-positioned' : ''}`;
 
         return `<div class="${stageClass}" dir="ltr" style="width:100%;margin:14px 0;display:block;break-inside:avoid;page-break-inside:avoid;">
-            <figure class="${figureClass}" dir="rtl" data-align="${align}" data-display-mode="${g.displayMode}"${hasCustomWidth ? ` data-width-pct="${widthPct}"` : ''}${hasOffset ? ` data-x="${offsetX}" data-y="${offsetY}"` : ''} style="${figureWidthCss}${floatCss}${transformCss}max-width:100%;${figureChromeCss}background:#ffffff;break-inside:avoid;page-break-inside:avoid;-webkit-column-break-inside:avoid;">
+            <figure class="${figureClass}" dir="rtl" data-align="${align}" data-display-mode="${g.displayMode}"${hasCustomWidth ? ` data-width-pct="${widthPct}"` : ''}${isFree ? ` data-free="true" data-left-pct="${freeLeftPct}" data-top-px="${freeTopPx}"` : ''} style="${figureWidthCss}${placementCss}max-width:100%;${figureChromeCss}background:#ffffff;break-inside:avoid;page-break-inside:avoid;-webkit-column-break-inside:avoid;">
                 ${headerHtml}
                 ${formulaHtml}
                 ${resultHtml}
@@ -1427,9 +1397,9 @@
         if (typeof document !== 'undefined') {
             const tmp = document.createElement('div');
             tmp.innerHTML = html;
-            tmp.querySelectorAll('.note-el-del-btn, .nt-grip, .ni-h, .ni-rot, .note-undo-bar, .graph-card-actions, .note-graph-float-bar, .note-graph-inline-editor, .note-graph-size-badge, .graph-drop-indicator, .graph-snap-guide, .drag-ghost, button, .no-print').forEach(el => el.remove());
-            tmp.querySelectorAll('.is-selected, .is-image-selected, .is-free, .is-dragging, .is-pressing, .drag-source, .is-dragging-graph').forEach(el => {
-                el.classList.remove('is-selected', 'is-image-selected', 'is-free', 'is-dragging', 'is-pressing', 'drag-source', 'is-dragging-graph');
+            tmp.querySelectorAll('.note-el-del-btn, .nt-grip, .ni-h, .ni-rot, .note-undo-bar, .graph-card-actions, .note-graph-float-bar, .note-graph-inline-editor, .note-graph-size-badge, .drag-ghost, button, .no-print').forEach(el => el.remove());
+            tmp.querySelectorAll('.is-selected, .is-image-selected, .is-free, .drag-source, .is-dragging, .is-pressing').forEach(el => {
+                el.classList.remove('is-selected', 'is-image-selected', 'is-free', 'drag-source', 'is-dragging', 'is-pressing');
                 el.style.position = '';
                 el.style.left = '';
                 el.style.top = '';
@@ -1448,8 +1418,8 @@
             });
             return tmp.innerHTML;
         }
-        const chromeClassRe = /(?:^|\s)(?:note-el-del-btn|nt-grip|ni-h|ni-rot|note-undo-bar|graph-card-actions|note-graph-float-bar|note-graph-inline-editor|note-graph-size-badge|graph-drop-indicator|graph-snap-guide|drag-ghost|no-print)(?:\s|$)/;
-        const selectedClassRe = /\b(?:is-selected|is-image-selected|is-free|is-dragging|is-pressing|drag-source|is-dragging-graph)\b/g;
+        const chromeClassRe = /(?:^|\s)(?:note-el-del-btn|nt-grip|ni-h|ni-rot|note-undo-bar|graph-card-actions|note-graph-float-bar|note-graph-inline-editor|note-graph-size-badge|drag-ghost|no-print)(?:\s|$)/;
+        const selectedClassRe = /\b(?:is-selected|is-image-selected|is-free|drag-source|is-dragging|is-pressing)\b/g;
         const tokenRe = /<\/?([a-zA-Z][\w:-]*)(\s[^>]*?)?(\/?)>/g;
         let out = '';
         let cursor = 0;
@@ -1622,7 +1592,7 @@
                 direction: ltr !important;
             }
             .math-bidi-isolate { display: inline-block; padding: 0 2px; }
-            .note-el-del-btn, .nt-grip, .ni-h, .ni-rot, .note-undo-bar, .graph-card-actions, .note-graph-float-bar, .note-graph-inline-editor, .note-graph-size-badge, .graph-drop-indicator, .graph-snap-guide, .drag-ghost, .no-print, button {
+            .note-el-del-btn, .nt-grip, .ni-h, .ni-rot, .note-undo-bar, .graph-card-actions, .note-graph-float-bar, .note-graph-inline-editor, .note-graph-size-badge, .drag-ghost, .no-print, button {
                 display: none !important;
             }
             .pdf-graph-card, .note-graph-card {
@@ -1721,8 +1691,8 @@
         normalizeGraphWidthCm,
         normalizeGraphOrder,
         sortGraphsByOrder,
-        normalizeGraphOffset,
-        computeGraphSnapOffset,
+        normalizeGraphLeftPct,
+        normalizeGraphTopPx,
         getGraphAlignMarginCss,
         normalizePoints,
         computeGraphResultSummary,

@@ -100,6 +100,37 @@
         return Math.min(safeMax, Math.max(22, ((safeCols * 34) / safeEditorW) * 100));
     }
 
+    function computeFreeDropPosition(params) {
+        const p = params || {};
+        const x = Number(p.clientX);
+        const y = Number(p.clientY);
+        const dx = Number(p.dx) || 0;
+        const dy = Number(p.dy) || 0;
+        const rect = p.containerRect || {};
+        const left = Number(rect.left) || 0;
+        const right = Number(rect.right) || (left + (Number(rect.width) || 600));
+        const top = Number(rect.top) || 0;
+        const bottom = Number(rect.bottom) || (top + (Number(rect.height) || 600));
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+        if (x < left - 60 || x > right + 60 || y < top - 40 || y > bottom + 200) return null;
+
+        const originX = left + (Number(p.clientLeft) || 0);
+        const originY = top + (Number(p.clientTop) || 0);
+        const pageW = Math.max(120, Number(p.clientWidth) || Number(rect.width) || (right - left));
+        const leftPx = x - dx - originX;
+        const topPxRaw = y - dy - originY + (Number(p.scrollTop) || 0);
+
+        const minWidthPct = Number.isFinite(p.minWidthPct) ? p.minWidthPct : 15;
+        const maxWidthPct = Number.isFinite(p.maxWidthPct) ? p.maxWidthPct : 100;
+        const widthPct = Math.round(clampNum(minWidthPct, maxWidthPct, Number(p.widthPct) || 40) * 10) / 10;
+        const maxLeft = Math.max(0, 100 - widthPct);
+        const leftPct = Math.round(clampNum(0, maxLeft, (leftPx / pageW) * 100) * 100) / 100;
+        const minTop = Number.isFinite(p.minTop) ? p.minTop : 0;
+        const topPx = Math.max(minTop, Math.round(topPxRaw));
+
+        return { widthPct, leftPct, topPx };
+    }
+
     return {
         ALL_RESIZE_HANDLES,
         CORNER_HANDLES,
@@ -109,6 +140,7 @@
         getHandleMode,
         computeBoxResize,
         computeRotationAngleDeg,
-        computeTableMinPct
+        computeTableMinPct,
+        computeFreeDropPosition
     };
 });

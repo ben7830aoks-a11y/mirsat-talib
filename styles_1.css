@@ -428,6 +428,7 @@ body.bot-paused .bot-teacher-svg * { animation-play-state: paused !important; }
 .img-side-resize-handle, .img-scale-range-input, .img-scale-badge-label, .img-scale-badge { display: none !important; }
 
 .note-page-sheet {
+    position: relative;
     box-sizing: border-box;
     max-width: 100%;
     min-width: 0;
@@ -445,7 +446,7 @@ body.bot-paused .bot-teacher-svg * { animation-play-state: paused !important; }
     width: 100%;
     max-width: 100%;
     min-width: 0;
-    min-height: 60vh;
+    min-height: 420px;
     line-height: 1.9;
     font-size: 16px;
     outline: none;
@@ -905,7 +906,7 @@ body.bot-paused .bot-teacher-svg * { animation-play-state: paused !important; }
 }
 
 .note-graph-attachments {
-    position: relative;
+    position: static;
     margin-top: 18px;
     padding-top: 8px;
     border-top: none;
@@ -945,7 +946,8 @@ body.bot-paused .bot-teacher-svg * { animation-play-state: paused !important; }
     background: #ffffff;
     border: 1px solid transparent;
     box-shadow: none;
-    cursor: pointer;
+    cursor: grab;
+    touch-action: auto;
     -webkit-touch-callout: none;
     break-inside: avoid;
     page-break-inside: avoid;
@@ -981,74 +983,78 @@ body.bot-paused .bot-teacher-svg * { animation-play-state: paused !important; }
     border-color: rgba(37, 99, 235, 0.32);
 }
 .note-graph-card.is-selected {
-    outline: 1.5px solid #2563eb;
-    outline-offset: 2px;
+    outline: 1.5px solid var(--accent, var(--c-accent, #2563eb));
+    outline-offset: 0;
     border-color: transparent;
     z-index: 6;
 }
+.note-graph-card .nt-grip {
+    position: absolute;
+    top: -32px;
+    inset-inline-start: 0;
+    max-width: calc(60% - 10px);
+    z-index: 14;
+    background: rgba(248, 250, 252, 0.98);
+    color: var(--c-text);
+    border: 1px solid rgba(100, 116, 139, 0.48);
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: grab;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.14s ease;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+}
+.note-graph-card.is-selected .nt-grip {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
 .note-graph-card.is-pressing {
     user-select: none;
+    -webkit-user-select: none;
 }
 .note-graph-card.is-resizing,
 .note-graph-card.is-dragging,
-.note-graph-stage.is-dragging,
-.note-graph-attachments.is-dragging-graph {
+.note-graph-card.drag-source,
+body.is-dragging-note-el .note-graph-card {
     user-select: none;
+    -webkit-user-select: none;
     touch-action: none;
+}
+body.is-dragging-note-el .word-desk-canvas {
+    user-select: none;
+    -webkit-user-select: none;
 }
 .note-graph-card.is-dragging {
     cursor: grabbing;
-    z-index: 20;
-    box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16);
 }
-.note-graph-card.has-offset {
+.note-graph-card.is-free {
     z-index: 4;
-}
-.graph-snap-guide {
-    position: absolute;
-    pointer-events: none;
-    z-index: 15;
-}
-.graph-snap-guide.is-vertical {
-    width: 0;
-    border-left: 1px dashed rgba(37, 99, 235, 0.72);
-}
-.graph-snap-guide.is-vertical.is-center {
-    border-left-style: solid;
-    border-left-color: rgba(37, 99, 235, 0.85);
-}
-.graph-snap-guide.is-horizontal {
-    height: 0;
-    border-top: 1px dashed rgba(37, 99, 235, 0.72);
+    margin: 0;
 }
 .note-graph-card.drag-source {
-    outline: 2px dashed var(--accent, #2563eb);
+    outline: 2px dashed var(--accent, var(--c-accent, #2563eb));
     outline-offset: 4px;
 }
-.graph-drop-indicator {
-    position: relative;
-    height: 3px;
-    width: 100%;
-    margin: 6px 0;
-    border-radius: 999px;
-    background: #2563eb;
-    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
-    pointer-events: none;
-    z-index: 10;
+.note-graph-card.drag-source .note-graph-float-bar,
+.note-graph-card.is-dragging .note-graph-float-bar,
+.note-graph-card.drag-source .ni-h,
+.note-graph-card.is-dragging .ni-h {
+    pointer-events: none !important;
 }
-.graph-drop-indicator::before,
-.graph-drop-indicator::after {
-    content: '';
-    position: absolute;
-    top: 50%;
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: #2563eb;
-    transform: translateY(-50%);
+.drag-ghost .note-graph-float-bar,
+.drag-ghost .note-graph-inline-editor,
+.drag-ghost .note-graph-size-badge,
+.drag-ghost .ni-h,
+.drag-ghost .nt-grip {
+    display: none !important;
 }
-.graph-drop-indicator::before { left: 0; }
-.graph-drop-indicator::after { right: 0; }
 /* Reuse image handle geometry inside selectable graph cards */
 .note-graph-card .ni-h {
     position: absolute;
@@ -1088,7 +1094,8 @@ body.bot-paused .bot-teacher-svg * { animation-play-state: paused !important; }
 /* Compact Floating Action Bar (visible only while selected) */
 .note-graph-float-bar {
     position: absolute;
-    top: -42px;
+    bottom: -48px;
+    top: auto;
     left: 50%;
     transform: translateX(-50%);
     display: inline-flex;
@@ -1239,6 +1246,10 @@ body.bot-paused .bot-teacher-svg * { animation-play-state: paused !important; }
     margin: 0 auto;
     background: #ffffff;
     border-radius: 4px;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-user-drag: none;
 }
 
 /* Custom Axis Scale Controls (above #mathChart) */
@@ -1359,6 +1370,9 @@ body.bot-paused .bot-teacher-svg * { animation-play-state: paused !important; }
     max-width: 100%;
     height: auto;
     background: #ffffff;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
 }
 .note-graph-svg-wrap.is-resized svg {
     width: 100% !important;
@@ -1520,14 +1534,14 @@ body.bot-paused .bot-teacher-svg * { animation-play-state: paused !important; }
 }
 
 @media print {
-    .note-el-del-btn, .nt-grip, .ni-h, .ni-rot, .note-undo-bar, .graph-card-actions, .note-graph-float-bar, .note-graph-edit-btn, .note-graph-inline-editor, .note-graph-size-badge, .graph-drop-indicator, .graph-snap-guide, .drag-ghost, .note-pdf-export-status, .no-print {
+    .note-el-del-btn, .nt-grip, .ni-h, .ni-rot, .note-undo-bar, .graph-card-actions, .note-graph-float-bar, .note-graph-edit-btn, .note-graph-inline-editor, .note-graph-size-badge, .drag-ghost, .note-pdf-export-status, .no-print {
         display: none !important;
     }
     .note-graph-card,
     .note-graph-card.is-selected,
-    .note-graph-card.drag-source,
     .note-graph-card.is-pressing,
-    .note-graph-card.is-dragging {
+    .note-graph-card.is-dragging,
+    .note-graph-card.drag-source {
         outline: none !important;
         border-color: transparent !important;
         box-shadow: none !important;
@@ -1585,7 +1599,7 @@ body.bot-paused .bot-teacher-svg * { animation-play-state: paused !important; }
     user-select: none;
 }
 .drag-source { opacity: 0.25 !important; }
-.note-img.drag-source, .note-table-wrap.drag-source { outline: 2px dashed var(--accent, var(--c-accent)); outline-offset: 4px; }
+.note-img.drag-source, .note-table-wrap.drag-source, .note-graph-card.drag-source { outline: 2px dashed var(--accent, var(--c-accent)); outline-offset: 4px; }
 
 /* ==================== صف جانبي: صورة أو جدول بجانب نص ==================== */
 .note-row {
@@ -1603,9 +1617,9 @@ body.bot-paused .bot-teacher-svg * { animation-play-state: paused !important; }
 }
 
 /* ==================== وضع حر: الصورة أو الجدول في أي مكان داخل الورقة ==================== */
-#wordRichEditor { position: relative; padding-bottom: 45vh; }
+#wordRichEditor { position: relative; padding-bottom: 64px; }
 .is-free { z-index: 3; }
-.note-img.is-free, .note-table-wrap.is-free { margin: 0; }
+.note-img.is-free, .note-table-wrap.is-free, .note-graph-card.is-free { margin: 0; }
 .note-img.is-free { box-shadow: 0 8px 24px rgba(15, 23, 42, 0.1); border-radius: 12px; }
 
 /* ==================== المعلم بصورة مرسومة بخلفية شفافة ==================== */

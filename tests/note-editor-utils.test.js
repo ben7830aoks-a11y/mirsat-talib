@@ -88,3 +88,57 @@ test('computeRotationAngleDeg computes degree around center and snaps cardinal a
     assert.equal(utils.computeRotationAngleDeg({ x: 100, y: 100 }, { x: 0, y: 100 }, 4), -90);
     assert.equal(utils.computeRotationAngleDeg({ x: 100, y: 100 }, { x: 160, y: 50 }, 0), 50);
 });
+
+test('computeFreeDropPosition computes page-anchored leftPct/topPx and rejects out-of-bounds drops', () => {
+    const inside = utils.computeFreeDropPosition({
+        clientX: 420,
+        clientY: 310,
+        dx: 60,
+        dy: 40,
+        containerRect: { left: 100, right: 700, top: 80, bottom: 880, width: 600, height: 800 },
+        clientLeft: 0,
+        clientTop: 0,
+        clientWidth: 600,
+        scrollTop: 0,
+        widthPct: 40,
+        minWidthPct: 25,
+        maxWidthPct: 100,
+        minTop: 12
+    });
+    assert.deepEqual(inside, {
+        widthPct: 40,
+        leftPct: 43.33,
+        topPx: 190
+    });
+
+    const clampedEdge = utils.computeFreeDropPosition({
+        clientX: 690,
+        clientY: 70,
+        dx: 10,
+        dy: 50,
+        containerRect: { left: 100, right: 700, top: 80, bottom: 880, width: 600, height: 800 },
+        clientLeft: 0,
+        clientTop: 0,
+        clientWidth: 600,
+        scrollTop: 20,
+        widthPct: 50,
+        minWidthPct: 25,
+        maxWidthPct: 100,
+        minTop: 0
+    });
+    assert.deepEqual(clampedEdge, {
+        widthPct: 50,
+        leftPct: 50,
+        topPx: 0
+    });
+
+    const outside = utils.computeFreeDropPosition({
+        clientX: 10,
+        clientY: 200,
+        dx: 0,
+        dy: 0,
+        containerRect: { left: 100, right: 700, top: 80, bottom: 880, width: 600, height: 800 }
+    });
+    assert.equal(outside, null);
+});
+
