@@ -313,36 +313,393 @@
             });
             appendToActiveNote(report, 'تم إرسال تفاصيل المعدل إلى ملاحظتك 📝');
         }
-        function drawGraph() {
-            if (typeof window.Chart === 'undefined') {
-                showToast('مكتبة الرسوم البيانية غير متاحة حالياً', true);
-                return;
+        const whiteBgChartPlugin = {
+            id: 'sspWhiteCanvasBg',
+            beforeDraw(chart) {
+                const c = chart && chart.canvas;
+                const ctx = chart && chart.ctx;
+                if (!c || !ctx) return;
+                ctx.save();
+                ctx.globalCompositeOperation = 'destination-over';
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fillRect(0, 0, c.width, c.height);
+                ctx.restore();
             }
-            const exprInput = normalizeMathInputString((document.getElementById('funcInput')?.value || 'x * x').trim());
-            const labels = [], dataPoints = [];
-            for (let x = -10; x <= 10; x += 0.5) {
-                labels.push(x.toFixed(1));
+        };
+
+        let graphControlsTimer = null;
+
+        function compileMathExpression(rawExpr) {
+            const normalized = normalizeMathInputString(String(rawExpr || '').trim());
+            if (!normalized) return null;
+            const safeExpr = normalized
+                .replace(/\^/g, '**')
+                .replace(/π/g, 'Math.PI')
+                .replace(/\be\b/g, 'Math.E')
+                .replace(/sin\(/g, 'Math.sin(')
+                .replace(/cos\(/g, 'Math.cos(')
+                .replace(/tan\(/g, 'Math.tan(')
+                .replace(/sqrt\(/g, 'Math.sqrt(')
+                .replace(/abs\(/g, 'Math.abs(')
+                .replace(/ln\(/g, 'Math.log(')
+                .replace(/exp\(/g, 'Math.exp(');
+            try {
+                const fn = Function('x', '"use strict";return (' + safeExpr + ')');
+                return { normalized, fn };
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function evaluateFunctionExpression(rawExpr, xVal) {
+            const compiled = compileMathExpression(rawExpr);
+            if (!compiled) return NaN;
+            try {
+                const y = compiled.fn(xVal);
+                return Number.isFinite(y) ? y : NaN;
+            } catch (_) {
+                return NaN;
+            }
+        }
+
+        function getGraphAxisConfig() {
+            const utils = window.NoteGraphPdfUtils;
+            const rawX = {
+                label: document.getElementById('xAxisLabelInput')?.value ?? 'الزمن',
+                unit: document.getElementById('xAxisUnitInput')?.value ?? 's',
+                perCm: document.getElementById('xAxisPerCmInput')?.value ?? '1'
+            };
+            const rawY = {
+                label: document.getElementById('yAxisLabelInput')?.value ?? 'السرعة',
+                unit: document.getElementById('yAxisUnitInput')?.value ?? 'm/s',
+                perCm: document.getElementById('yAxisPerCmInput')?.value ?? '10'
+            };
+            const evalXRaw = document.getElementById('graphEvalXInput')?.value ?? '';
+            const evalX = parseLocaleDecimal(evalXRaw);
+
+            if (utils && typeof utils.normalizeAxisConfig === 'function') {
+                return {
+                    xAxis: utils.normalizeAxisConfig(rawX, utils.DEFAULT_X_AXIS),
+                    yAxis: utils.normalizeAxisConfig(rawY, utils.DEFAULT_Y_AXIS),
+                    evalX: Number.isFinite(evalX) ? evalX : NaN
+                };
+            }
+            const xPer = parseLocaleDecimal(rawX.perCm);
+            const yPer = parseLocaleDecimal(rawY.perCm);
+            return {
+                xAxis: { label: String(rawX.label || '').trim(), unit: String(rawX.unit || '').trim(), perCm: Number.isFinite(xPer) && xPer > 0 ? xPer : 1 },
+                yAxis: { label: String(rawY.label || '').trim(), unit: String(rawY.unit || '').trim(), perCm: Number.isFinite(yPer) && yPer > 0 ? yPer : 10 },
+                evalX: Number.isFinite(evalX) ? evalX : NaN
+            };
+        }
+
+        function sampleGraphPoints(rawExpr, xAxis, opts) {
+            const options = opts || {};
+            const colsCm = Math.max(6, Math.min(14, Math.round(Number(options.gridColsCm) || 12)));
+            const halfCols = Math.floor(colsCm / 2);
+            const xMin = Number.isFinite(options.xMin) ? Number(options.xMin) : -halfCols * xAxis.perCm;
+            const xMax = Number.isFinite(options.xMax) ? Number(options.xMax) : (colsCm - halfCols) * xAxis.perCm;
+            const sampleCount = Math.max(60, Math.min(360, Number(options.sampleCount) || 240));
+            const compiled = compileMathExpression(rawExpr);
+            const points = [];
+            if (!compiled) return { points, xMin, xMax, normalized: normalizeMathInputString(rawExpr) };
+
+            const span = Math.max(1e-9, xMax - xMin);
+            for (let i = 0; i <= sampleCount; i++) {
+                const x = xMin + (span * i) / sampleCount;
+                let y = null;
                 try {
-                    const safeExpr = exprInput
-                        .replace(/\^/g, '**')
-                        .replace(/π/g, 'Math.PI')
-                        .replace(/\be\b/g, 'Math.E')
-                        .replace(/sin\(/g, 'Math.sin(')
-                        .replace(/cos\(/g, 'Math.cos(')
-                        .replace(/tan\(/g, 'Math.tan(')
-                        .replace(/sqrt\(/g, 'Math.sqrt(')
-                        .replace(/abs\(/g, 'Math.abs(')
-                        .replace(/ln\(/g, 'Math.log(')
-                        .replace(/exp\(/g, 'Math.exp(');
-                    const y = Function('x', '"use strict";return (' + safeExpr + ')')(x);
-                    dataPoints.push(Number.isFinite(y) ? y : null);
-                } catch (e) { dataPoints.push(null); }
+                    const val = compiled.fn(x);
+                    y = Number.isFinite(val) ? parseFloat(val.toFixed(4)) : null;
+                } catch (_) {
+                    y = null;
+                }
+                points.push({ x: parseFloat(x.toFixed(4)), y });
             }
-            const ctx = document.getElementById('mathChart').getContext('2d');
+            return { points, xMin, xMax, normalized: compiled.normalized };
+        }
+
+        function updateScaleLegendPreview(xAxis, yAxis, resultText) {
+            const utils = window.NoteGraphPdfUtils;
+            const legendEl = document.getElementById('graphScaleLegendPreview');
+            if (legendEl) {
+                legendEl.textContent = (utils && typeof utils.formatScaleLegend === 'function')
+                    ? utils.formatScaleLegend(xAxis, yAxis)
+                    : `السلم: محور الفواصل 1cm = ${xAxis.perCm}${xAxis.unit || ''} | محور التراتيب 1cm = ${yAxis.perCm}${yAxis.unit || ''}`;
+            }
+            const readoutEl = document.getElementById('graphResultReadout');
+            if (readoutEl) {
+                readoutEl.textContent = resultText || '—';
+            }
+        }
+
+        function updateGraphFromControls() {
+            const { xAxis, yAxis } = getGraphAxisConfig();
+            updateScaleLegendPreview(xAxis, yAxis);
+            clearTimeout(graphControlsTimer);
+            graphControlsTimer = setTimeout(() => {
+                if (document.getElementById('mathChart') && typeof window.Chart !== 'undefined') {
+                    drawGraph({ instant: true });
+                }
+            }, 140);
+        }
+        window.updateGraphFromControls = updateGraphFromControls;
+
+        function drawGraph(opts) {
+            const options = opts || {};
+            const utils = window.NoteGraphPdfUtils;
+            const rawExpr = (document.getElementById('funcInput')?.value || 'x * x').trim();
+            const { xAxis, yAxis, evalX } = getGraphAxisConfig();
+            const colsCm = 12;
+            const rowsCm = 8;
+            const sampled = sampleGraphPoints(rawExpr, xAxis, { gridColsCm: colsCm, sampleCount: 200 });
+            const evalY = Number.isFinite(evalX) ? evaluateFunctionExpression(rawExpr, evalX) : NaN;
+            const resultMeta = (utils && typeof utils.computeGraphResultSummary === 'function')
+                ? utils.computeGraphResultSummary(sampled.points, { yUnit: yAxis.unit, evalX, evalY })
+                : { text: Number.isFinite(evalY) ? `f(${evalX}) = ${parseFloat(evalY.toFixed(4))}` : '' };
+
+            updateScaleLegendPreview(xAxis, yAxis, resultMeta.text);
+
+            if (typeof window.Chart === 'undefined') {
+                if (!options.silent) showToast('مكتبة الرسوم البيانية غير متاحة حالياً', true);
+                return false;
+            }
+            const canvasEl = document.getElementById('mathChart');
+            if (!canvasEl) return false;
+            const ctx = canvasEl.getContext('2d');
             if (mathChartInstance) mathChartInstance.destroy();
+
+            const xTitle = (utils && typeof utils.formatAxisTitle === 'function') ? utils.formatAxisTitle(xAxis) : (xAxis.unit ? `${xAxis.label} (${xAxis.unit})` : xAxis.label);
+            const yTitle = (utils && typeof utils.formatAxisTitle === 'function') ? utils.formatAxisTitle(yAxis) : (yAxis.unit ? `${yAxis.label} (${yAxis.unit})` : yAxis.label);
+            const validYs = sampled.points.filter(p => p.y !== null).map(p => p.y);
+            const rawYMin = validYs.length ? Math.min(...validYs) : -rowsCm * yAxis.perCm / 2;
+            const rawYMax = validYs.length ? Math.max(...validYs) : rowsCm * yAxis.perCm / 2;
+            let yMin = Math.floor(rawYMin / yAxis.perCm) * yAxis.perCm;
+            let yMax = Math.ceil(rawYMax / yAxis.perCm) * yAxis.perCm;
+            if (yMax <= yMin) { yMin = 0; yMax = rowsCm * yAxis.perCm; }
+            // Keep reasonable tick density on the live Chart.js preview
+            const maxYSpan = yAxis.perCm * 20;
+            if (yMax - yMin > maxYSpan) {
+                yMax = yMin + maxYSpan;
+            }
+
+            const datasets = [{
+                label: `f(x) = ${sampled.normalized || rawExpr}`,
+                data: sampled.points.map(p => ({ x: p.x, y: p.y })),
+                borderColor: selectedGender === 'female' ? '#db2777' : '#2563eb',
+                backgroundColor: selectedGender === 'female' ? 'rgba(244,114,182,0.12)' : 'rgba(37,99,235,0.10)',
+                borderWidth: 2.8,
+                pointRadius: 0,
+                spanGaps: false,
+                tension: 0.15
+            }];
+            if (Number.isFinite(evalX) && Number.isFinite(evalY)) {
+                datasets.push({
+                    label: `(${evalX}, ${parseFloat(evalY.toFixed(3))})`,
+                    data: [{ x: evalX, y: evalY }],
+                    borderColor: '#dc2626',
+                    backgroundColor: '#dc2626',
+                    pointRadius: 5,
+                    showLine: false
+                });
+            }
+
             mathChartInstance = new Chart(ctx, {
                 type: 'line',
-                data: { labels, datasets: [{ label: `f(x) = ${exprInput}`, data: dataPoints, borderColor: selectedGender === 'female' ? '#db2777' : '#2563eb', backgroundColor: selectedGender === 'female' ? 'rgba(244,114,182,0.1)' : 'rgba(37,99,235,0.1)', borderWidth: 3, pointRadius: 1, tension: 0.25 }] },
-                options: { responsive: true, maintainAspectRatio: false, scales: { x: { ticks: { color: '#475569' }, grid: { color: '#e2e8f0' } }, y: { ticks: { color: '#475569' }, grid: { color: '#e2e8f0' } } }, plugins: { legend: { labels: { color: '#0f172a', font: { size: 14 } } } } }
+                plugins: [whiteBgChartPlugin],
+                data: { datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: options.instant ? false : { duration: 220 },
+                    parsing: false,
+                    scales: {
+                        x: {
+                            type: 'linear',
+                            min: sampled.xMin,
+                            max: sampled.xMax,
+                            title: {
+                                display: Boolean(xTitle),
+                                text: xTitle,
+                                color: '#0f172a',
+                                font: { size: 13, weight: '700', family: "'IBM Plex Sans Arabic', Tahoma, sans-serif" }
+                            },
+                            ticks: {
+                                stepSize: xAxis.perCm,
+                                color: '#334155',
+                                maxTicksLimit: 16
+                            },
+                            grid: {
+                                color: (c) => (c.tick && Math.abs(c.tick.value) < 1e-9) ? '#0f172a' : '#cbd5e1',
+                                lineWidth: (c) => (c.tick && Math.abs(c.tick.value) < 1e-9) ? 1.6 : 1
+                            }
+                        },
+                        y: {
+                            type: 'linear',
+                            min: yMin,
+                            max: yMax,
+                            title: {
+                                display: Boolean(yTitle),
+                                text: yTitle,
+                                color: '#0f172a',
+                                font: { size: 13, weight: '700', family: "'IBM Plex Sans Arabic', Tahoma, sans-serif" }
+                            },
+                            ticks: {
+                                stepSize: yAxis.perCm,
+                                color: '#334155',
+                                maxTicksLimit: 14
+                            },
+                            grid: {
+                                color: (c) => (c.tick && Math.abs(c.tick.value) < 1e-9) ? '#0f172a' : '#cbd5e1',
+                                lineWidth: (c) => (c.tick && Math.abs(c.tick.value) < 1e-9) ? 1.6 : 1
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            labels: {
+                                color: '#0f172a',
+                                font: { size: 13, family: "'IBM Plex Sans Arabic', Tahoma, sans-serif" }
+                            }
+                        }
+                    }
+                }
             });
+            return true;
         }
+
+        async function captureAndSendGraphToNote() {
+            const btn = document.getElementById('sendGraphToNoteBtn');
+            const exprInput = document.getElementById('funcInput');
+            const expr = (exprInput ? exprInput.value : '').trim();
+            if (!expr) {
+                showToast('أدخل دالة أولاً قبل إرسال المنحنى', true);
+                return;
+            }
+            if (btn && btn.dataset.busy === '1') return;
+
+            const prevLabel = btn ? btn.textContent : '';
+            if (btn) {
+                btn.dataset.busy = '1';
+                btn.disabled = true;
+                btn.textContent = '⏳ جاري تجهيز المنحنى...';
+            }
+
+            const utils = window.NoteGraphPdfUtils;
+            const formula = `f(x) = ${expr}`;
+            const title = `منحنى الدالة ${formula}`;
+            const createdAt = Date.now();
+            const { xAxis, yAxis, evalX } = getGraphAxisConfig();
+            const gridColsCm = 12;
+            const gridRowsCm = 8;
+
+            try {
+                // Keep the live chart synchronized with current inputs before sending
+                if (typeof window.Chart !== 'undefined') {
+                    drawGraph({ instant: true, silent: true });
+                }
+
+                const sampled = sampleGraphPoints(expr, xAxis, { gridColsCm, sampleCount: 240 });
+                const evalY = Number.isFinite(evalX) ? evaluateFunctionExpression(expr, evalX) : NaN;
+                const resultMeta = (utils && typeof utils.computeGraphResultSummary === 'function')
+                    ? utils.computeGraphResultSummary(sampled.points, { yUnit: yAxis.unit, evalX, evalY })
+                    : { text: Number.isFinite(evalY) ? `f(${evalX}) = ${parseFloat(evalY.toFixed(4))}` : '', evalX: Number.isFinite(evalX) ? evalX : null, evalY: Number.isFinite(evalY) ? evalY : null };
+                const scaleLegend = (utils && typeof utils.formatScaleLegend === 'function')
+                    ? utils.formatScaleLegend(xAxis, yAxis)
+                    : `السلم: محور الفواصل 1cm = ${xAxis.perCm}${xAxis.unit || ''} | محور التراتيب 1cm = ${yAxis.perCm}${yAxis.unit || ''}`;
+
+                // Generate crisp, lightweight true-cm vector SVG (no heavy raster screenshot)
+                let svgGen = null;
+                let imageDataUrl = '';
+                let captureFailed = false;
+                let captureError = '';
+
+                if (utils && typeof utils.generateVectorGraphSvg === 'function') {
+                    svgGen = utils.generateVectorGraphSvg({
+                        id: `graph_${createdAt}`,
+                        formula,
+                        expression: expr,
+                        points: sampled.points,
+                        xAxis,
+                        yAxis,
+                        gridColsCm,
+                        gridRowsCm,
+                        xMin: sampled.xMin,
+                        xMax: sampled.xMax,
+                        evalX: resultMeta.evalX,
+                        evalY: resultMeta.evalY,
+                        strokeColor: selectedGender === 'female' ? '#db2777' : '#1d4ed8'
+                    });
+                } else {
+                    // Rare fallback if SVG utility failed to load
+                    const canvasEl = document.getElementById('mathChart');
+                    if (utils && typeof utils.captureGraphVisual === 'function' && canvasEl) {
+                        const cRes = await utils.captureGraphVisual(canvasEl, { maxWidth: 900, quality: 0.86, backgroundColor: '#FFFFFF' });
+                        if (cRes.ok) imageDataUrl = cRes.dataUrl || '';
+                        else { captureFailed = true; captureError = cRes.error || ''; }
+                    }
+                }
+
+                const payload = (utils && typeof utils.buildGraphNotePayload === 'function')
+                    ? utils.buildGraphNotePayload({
+                        id: `graph_${createdAt}`,
+                        title,
+                        formula,
+                        expression: expr,
+                        result: resultMeta.text || '',
+                        resultMeta,
+                        xAxis,
+                        yAxis,
+                        scaleLegend,
+                        points: sampled.points,
+                        svgMarkup: svgGen ? svgGen.svgMarkup : '',
+                        physicalWidthCm: svgGen ? svgGen.physicalWidthCm : 0,
+                        physicalHeightCm: svgGen ? svgGen.physicalHeightCm : 0,
+                        gridColsCm: svgGen ? svgGen.gridColsCm : gridColsCm,
+                        gridRowsCm: svgGen ? svgGen.gridRowsCm : gridRowsCm,
+                        clipped: svgGen ? svgGen.clipped : false,
+                        imageDataUrl,
+                        captureFailed,
+                        captureError,
+                        createdAt
+                    })
+                    : {
+                        id: `graph_${createdAt}`,
+                        type: 'graph',
+                        title,
+                        formula,
+                        expression: expr,
+                        result: resultMeta.text || '',
+                        xAxis,
+                        yAxis,
+                        scaleLegend,
+                        points: sampled.points,
+                        svgMarkup: svgGen ? svgGen.svgMarkup : '',
+                        imageDataUrl,
+                        createdAt
+                    };
+
+                if (typeof window.appendGraphToActiveNote === 'function') {
+                    const saveResult = window.appendGraphToActiveNote(payload);
+                    if (saveResult && saveResult.quotaError) {
+                        showToast('⚠️ مساحة التخزين ممتلئة — احذف ملاحظات قديمة ثم أعد المحاولة', true);
+                    } else if (svgGen && svgGen.clipped) {
+                        showToast('تم إرسال المعادلة والرسم المتجهي (بعض القيم خارج مدى السلم الحالي — يمكنك تعديل السلم داخل الملاحظة) 📈');
+                    } else {
+                        showToast('تم إرسال المعادلة والرسم والنتيجة والسلم إلى ملاحظتك 📈');
+                    }
+                } else if (typeof appendToActiveNote === 'function') {
+                    appendToActiveNote(`📈 ${title}\n${scaleLegend}`, 'تم إرسال المعادلة والرسم');
+                }
+            } catch (err) {
+                showToast(`تعذر تجهيز المنحنى (${(err && err.message) || 'حاول إعادة الرسم'})`, true);
+            } finally {
+                if (btn) {
+                    btn.dataset.busy = '0';
+                    btn.disabled = false;
+                    btn.textContent = prevLabel || '📝 إرسال منحنى إلى ملاحظة';
+                }
+            }
+        }
+        window.captureAndSendGraphToNote = captureAndSendGraphToNote;
+

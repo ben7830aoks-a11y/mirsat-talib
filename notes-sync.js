@@ -34,15 +34,28 @@
         el.style.color = bad ? '#f87171' : '';
     };
     const readJson = (k, fallback) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? fallback; } catch (_) { return fallback; } };
-    const writeJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
-    const sigOf = (n) => JSON.stringify([n.title, n.content, n.htmlContent, n.attachments || [], n.paperTheme || '']);
+    const writeJson = (k, v) => {
+        try {
+            localStorage.setItem(k, JSON.stringify(v));
+            return { ok: true, quotaError: false };
+        } catch (err) {
+            const quotaError = Boolean(err && (err.name === 'QuotaExceededError' || err.code === 22));
+            console.warn('[notes-sync] localStorage write failed:', err);
+            return { ok: false, quotaError };
+        }
+    };
+    const normalizeNote = (n) => (window.NoteGraphPdfUtils && typeof window.NoteGraphPdfUtils.normalizeNoteRecord === 'function')
+        ? window.NoteGraphPdfUtils.normalizeNoteRecord(n)
+        : Object.assign({}, n, { attachments: Array.isArray(n && n.attachments) ? n.attachments : [] });
+    const sigOf = (n) => JSON.stringify([n.title, n.content, n.htmlContent, n.attachments || [], n.formula || '', n.imageDataUrl || '', n.paperTheme || '']);
 
     function storeLocal() {
-        if (uid()) writeJson(localKey(), notesList);
+        if (uid()) return writeJson(localKey(), notesList);
+        return { ok: true, quotaError: false };
     }
     function loadLocal() {
         const list = readJson(localKey(), []);
-        notesList = Array.isArray(list) ? list : [];
+        notesList = Array.isArray(list) ? list.map(normalizeNote) : [];
     }
 
     async function pull() {
@@ -50,14 +63,19 @@
         if (!d || !u) return;
         const snap = await d.ref('userNotes/' + u).get();
         snap.forEach(c => {
-            const cn = c.val() || {};
+            const cn = normalizeNote(c.val() || {});
             const i = notesList.findIndex(n => keyOf(n.id) === c.key);
             if (i < 0) {
-                const added = Object.assign({}, cn, { id: cn.id != null ? cn.id : c.key });
+                const added = normalizeNote(Object.assign({}, cn, { id: cn.id != null ? cn.id : c.key }));
                 notesList.push(added);
                 sigs[keyOf(added.id)] = sigOf(added);          // came from the cloud: already synced
             } else if ((cn.updatedAt || 0) > (notesList[i].updatedAt || 0)) {
-                notesList[i] = Object.assign({}, notesList[i], cn, { id: notesList[i].id });
+                notesList[i] = normalizeNote(Object.assign({}, notesList[i], cn, {
+                    id: notesList[i].id,
+                    attachments: (Array.isArray(cn.attachments) && cn.attachments.length)
+                        ? cn.attachments
+                        : (Array.isArray(notesList[i].attachments) ? notesList[i].attachments : [])
+                }));
                 sigs[keyOf(notesList[i].id)] = sigOf(notesList[i]);
             }
             // a newer local copy is kept; its fingerprint differs, so it is uploaded below
@@ -83,7 +101,7 @@
                 if (sigs[k] === sg) continue;
                 n.updatedAt = Date.now();
                 changed = true;
-                const payload = clean(Object.assign({}, n, { id: String(n.id) }));
+                const payload = clean(normalizeNote(Object.assign({}, n, { id: String(n.id) })));
                 const sgNow = sigOf(n);
                 jobs.push(d.ref('userNotes/' + u + '/' + k).set(payload).then(() => {
                     sigs[k] = sgNow;
@@ -125,6 +143,20 @@
         if (typeof window.renderNotesList === 'function') {
             try { window.renderNotesList(); } catch (_) {}
         }
+        if (Array.isArray(notesList) && notesList.length > 0 && typeof window.loadNoteIntoEditor === 'function') {
+            const activeEl = document.activeElement;
+            const isTypingInEditor = activeEl && (activeEl.id === 'wordRichEditor' || activeEl.id === 'activeNoteTitle');
+            const target = notesList.find(n => n.id === activeNoteId) || notesList[0];
+            activeNoteId = target.id;
+            if (!isTypingInEditor) {
+                try { window.loadNoteIntoEditor(target); } catch (_) {}
+            } else if (typeof window.renderNoteGraphAttachments === 'function') {
+                try { window.renderNoteGraphAttachments(target); } catch (_) {}
+            }
+        }
+        if (typeof window.refreshDocSwitcherIfOpen === 'function') {
+            try { window.refreshDocSwitcherIfOpen(); } catch (_) {}
+        }
     }
 
     function start(forceUid) {
@@ -149,9 +181,14 @@
         loadLocal();
         sigs = readJson(sigsKey(), {});
         window.saveNotesToStorage = function () {
-            storeLocal();
-            indicator('✓ محفوظ تلقائياً');
+            const res = storeLocal();
+            if (res.ok) {
+                indicator('✓ محفوظ تلقائياً');
+            } else {
+                indicator(res.quotaError ? '⚠️ مساحة التخزين ممتلئة' : '⚠️ تعذر الحفظ المحلي', true);
+            }
             if (started) schedule();
+            return res;
         };
         if (!listenersBound) {
             listenersBound = true;

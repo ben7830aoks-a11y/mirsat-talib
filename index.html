@@ -368,9 +368,50 @@
                         <h3 id="graphCardTitle">📈 رسم المنحنيات الرياضية (دالة f(x))</h3>
                         <p id="graphHintText" style="font-size: 13px; color: #64748b; margin-bottom: 12px;">أدخل دالة بدلالة x (مثال: `x * x` أو `sin(x)`):</p>
                         <div class="row-flex graph-input-row">
-                            <input type="text" id="funcInput" value="x * x" placeholder="أدخل الدالة f(x)..." style="flex:1; min-width:0; padding:12px; background:var(--bg-dark); border:1px solid var(--border); color:#0f172a; border-radius:8px; font-size:15px; direction:ltr; text-align:left;" oninput="notifyWatcherActivity('graph')">
+                            <input type="text" id="funcInput" value="x * x" placeholder="أدخل الدالة f(x)..." style="flex:1; min-width:0; padding:12px; background:var(--bg-dark); border:1px solid var(--border); color:#0f172a; border-radius:8px; font-size:15px; direction:ltr; text-align:left;" oninput="notifyWatcherActivity('graph'); if (typeof updateGraphFromControls === 'function') updateGraphFromControls();">
                             <button class="btn" id="drawGraphBtn" onclick="drawGraph()" style="width:auto; background:var(--accent); color:#ffffff;">رسم المنحنى</button>
-                            <button type="button" class="send-to-note-btn" onclick="sendFunctionToNote()">📝 إرسال إلى ملاحظة</button>
+                            <button type="button" id="sendGraphToNoteBtn" class="send-to-note-btn" onclick="sendFunctionToNote()">📝 إرسال منحنى إلى ملاحظة</button>
+                        </div>
+                        <div class="graph-scale-controls" id="graphScaleControls" dir="rtl">
+                            <div class="graph-scale-group">
+                                <span class="graph-scale-group-title">محور الفواصل (X)</span>
+                                <label class="graph-scale-field">
+                                    <span>التسمية</span>
+                                    <input type="text" id="xAxisLabelInput" value="الزمن" placeholder="مثال: الزمن" oninput="updateGraphFromControls()">
+                                </label>
+                                <label class="graph-scale-field is-short">
+                                    <span>الوحدة</span>
+                                    <input type="text" id="xAxisUnitInput" value="s" dir="ltr" placeholder="s" oninput="updateGraphFromControls()">
+                                </label>
+                                <label class="graph-scale-field is-scale">
+                                    <span>1 cm =</span>
+                                    <input type="text" id="xAxisPerCmInput" value="1" inputmode="decimal" dir="ltr" placeholder="1" oninput="updateGraphFromControls()">
+                                </label>
+                            </div>
+                            <div class="graph-scale-group">
+                                <span class="graph-scale-group-title">محور التراتيب (Y)</span>
+                                <label class="graph-scale-field">
+                                    <span>التسمية</span>
+                                    <input type="text" id="yAxisLabelInput" value="السرعة" placeholder="مثال: السرعة" oninput="updateGraphFromControls()">
+                                </label>
+                                <label class="graph-scale-field is-short">
+                                    <span>الوحدة</span>
+                                    <input type="text" id="yAxisUnitInput" value="m/s" dir="ltr" placeholder="m/s" oninput="updateGraphFromControls()">
+                                </label>
+                                <label class="graph-scale-field is-scale">
+                                    <span>1 cm =</span>
+                                    <input type="text" id="yAxisPerCmInput" value="10" inputmode="decimal" dir="ltr" placeholder="10" oninput="updateGraphFromControls()">
+                                </label>
+                            </div>
+                            <div class="graph-scale-group is-eval">
+                                <span class="graph-scale-group-title">حساب نقطة (اختياري)</span>
+                                <label class="graph-scale-field is-short">
+                                    <span>x =</span>
+                                    <input type="text" id="graphEvalXInput" value="" inputmode="decimal" dir="ltr" placeholder="مثال: 2" oninput="updateGraphFromControls()">
+                                </label>
+                                <span id="graphResultReadout" class="graph-result-readout" dir="rtl">—</span>
+                            </div>
+                            <div id="graphScaleLegendPreview" class="graph-scale-legend-bar" dir="rtl">السلم: محور الفواصل 1cm = 1s | محور التراتيب 1cm = 10m/s</div>
                         </div>
                         <div class="graph-canvas-wrap" style="background: var(--bg-dark); padding: 15px; border-radius: 12px; border: 1px solid var(--border); position: relative; height: 350px;">
                             <canvas id="mathChart"></canvas>
@@ -447,7 +488,10 @@
                                                     <span class="doc-more-item-start">💾 حفظ الآن</span>
                                                 </button>
                                                 <button type="button" class="doc-more-item" onclick="exportNoteAsPDF(); toggleDocMoreMenu(false);">
-                                                    <span class="doc-more-item-start">📥 تصدير PDF</span>
+                                                    <span class="doc-more-item-start">📥 تصدير PDF (المستند الحالي)</span>
+                                                </button>
+                                                <button type="button" class="doc-more-item" onclick="exportAllNotesAsPDF(); toggleDocMoreMenu(false);">
+                                                    <span class="doc-more-item-start">📚 تصدير كل الملاحظات PDF</span>
                                                 </button>
                                                 <button type="button" class="doc-more-item" onclick="exportNoteAsWordDoc(); toggleDocMoreMenu(false);">
                                                     <span class="doc-more-item-start">📘 تصدير Word (.doc)</span>
@@ -595,6 +639,7 @@
                                             <button type="button" class="word-tool-btn" onclick="exportNoteAsWordDoc()">Word (.doc)</button>
                                             <button type="button" class="word-tool-btn" onclick="exportNoteAsFile()">نص (.txt)</button>
                                             <button type="button" class="word-tool-btn" onclick="exportNoteAsPDF()">حفظ PDF</button>
+                                            <button type="button" class="word-tool-btn" onclick="exportAllNotesAsPDF()">كل الملاحظات PDF</button>
                                             <button type="button" class="word-tool-btn" onclick="saveNoteSnapshot(true)">لقطة نسخة</button>
                                         </div>
                                     </div>
@@ -638,6 +683,8 @@
                                     </div>
                                 </div>
 
+                                <div id="notePdfExportStatus" class="note-pdf-export-status hidden" role="status" aria-live="polite"></div>
+
                                 <div class="word-desk-canvas">
                                     <div id="notePageSheet" class="note-page-sheet">
                                         <div class="word-page-header-meta">
@@ -645,6 +692,7 @@
                                             <span id="wordDocHeaderDate">صفحة A4</span>
                                         </div>
                                         <div id="wordRichEditor" class="word-editor-surface sensitive-content" contenteditable="true" data-placeholder="ابدأ الكتابة هنا... اكتب / لفتح قائمة الأوامر السريعة، أو ظلّل أي نص لظهور شريط الذكاء الاصطناعي والتنسيق." oninput="updateCurrentNoteContent(); notifyWatcherActivity('notes')"></div>
+                                        <section id="noteGraphAttachments" class="note-graph-attachments hidden" aria-label="المنحنيات والرسوم المرفقة"></section>
                                     </div>
                                 </div>
 
@@ -2762,6 +2810,7 @@
     <script src="state-i18n.js"></script>
     <script src="sync-security.js"></script>
     <script src="ui-core.js"></script>
+    <script src="note-graph-pdf-utils.js"></script>
     <script src="win-calc-graph.js"></script>
     <script src="note-editor-utils.js"></script>
     <script src="win-notes.js"></script>

@@ -853,8 +853,723 @@ body.bot-paused .bot-teacher-svg * { animation-play-state: paused !important; }
     white-space: nowrap;
 }
 .note-undo-btn:hover { background: #1d4ed8; }
+
+/* ==================== Graph Attachments, Math Isolation & PDF Status ==================== */
+.math-bidi-isolate {
+    unicode-bidi: isolate;
+    direction: ltr;
+    display: inline-block;
+    padding: 0 2px;
+}
+
+.note-pdf-export-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin: 10px 14px 0;
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #0f172a;
+}
+.note-pdf-export-status.is-loading {
+    background: #eff6ff;
+    border-color: #93c5fd;
+    color: #1e40af;
+}
+.note-pdf-export-status.is-success {
+    background: #ecfdf5;
+    border-color: #6ee7b7;
+    color: #065f46;
+}
+.note-pdf-export-status.is-warn {
+    background: #fffbeb;
+    border-color: #fcd34d;
+    color: #92400e;
+}
+.note-pdf-export-status.is-error {
+    background: #fef2f2;
+    border-color: #fca5a5;
+    color: #991b1b;
+}
+.note-pdf-export-status-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.note-graph-attachments {
+    position: relative;
+    margin-top: 18px;
+    padding-top: 8px;
+    border-top: none;
+}
+.note-graph-attachments::after {
+    content: '';
+    display: block;
+    clear: both;
+}
+.note-graph-flow-list {
+    display: block;
+    width: 100%;
+}
+.note-graph-flow-list::after {
+    content: '';
+    display: block;
+    clear: both;
+}
+.note-graph-stage {
+    width: 100%;
+    margin: 14px 0;
+    display: block;
+    direction: ltr;
+    clear: none;
+}
+.note-graph-stage.is-wrap {
+    margin: 0;
+}
+.note-graph-card {
+    position: relative;
+    box-sizing: border-box;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto;
+    padding: 4px;
+    border-radius: 6px;
+    background: #ffffff;
+    border: 1px solid transparent;
+    box-shadow: none;
+    cursor: pointer;
+    -webkit-touch-callout: none;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    transition: border-color 0.14s ease, outline-color 0.14s ease, transform 0.14s ease;
+}
+.note-graph-card.align-left {
+    margin-left: 0;
+    margin-right: auto;
+}
+.note-graph-card.align-center {
+    margin-left: auto;
+    margin-right: auto;
+}
+.note-graph-card.align-right {
+    margin-left: auto;
+    margin-right: 0;
+}
+.note-graph-stage.is-wrap .note-graph-card.align-left {
+    float: left;
+    margin: 6px 14px 12px 0;
+}
+.note-graph-stage.is-wrap .note-graph-card.align-right {
+    float: right;
+    margin: 6px 0 12px 14px;
+}
+.note-graph-card.mode-full {
+    padding: 12px 14px;
+    border-radius: 12px;
+    border-color: #cbd5e1;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+}
+.note-graph-card:hover:not(.is-selected) {
+    border-color: rgba(37, 99, 235, 0.32);
+}
+.note-graph-card.is-selected {
+    outline: 1.5px solid #2563eb;
+    outline-offset: 2px;
+    border-color: transparent;
+    z-index: 6;
+}
+.note-graph-card.is-pressing {
+    user-select: none;
+}
+.note-graph-card.is-resizing,
+.note-graph-card.is-dragging,
+.note-graph-stage.is-dragging,
+.note-graph-attachments.is-dragging-graph {
+    user-select: none;
+    touch-action: none;
+}
+.note-graph-card.is-dragging {
+    cursor: grabbing;
+    z-index: 20;
+    box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16);
+}
+.note-graph-card.has-offset {
+    z-index: 4;
+}
+.graph-snap-guide {
+    position: absolute;
+    pointer-events: none;
+    z-index: 15;
+}
+.graph-snap-guide.is-vertical {
+    width: 0;
+    border-left: 1px dashed rgba(37, 99, 235, 0.72);
+}
+.graph-snap-guide.is-vertical.is-center {
+    border-left-style: solid;
+    border-left-color: rgba(37, 99, 235, 0.85);
+}
+.graph-snap-guide.is-horizontal {
+    height: 0;
+    border-top: 1px dashed rgba(37, 99, 235, 0.72);
+}
+.note-graph-card.drag-source {
+    outline: 2px dashed var(--accent, #2563eb);
+    outline-offset: 4px;
+}
+.graph-drop-indicator {
+    position: relative;
+    height: 3px;
+    width: 100%;
+    margin: 6px 0;
+    border-radius: 999px;
+    background: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+    pointer-events: none;
+    z-index: 10;
+}
+.graph-drop-indicator::before,
+.graph-drop-indicator::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #2563eb;
+    transform: translateY(-50%);
+}
+.graph-drop-indicator::before { left: 0; }
+.graph-drop-indicator::after { right: 0; }
+/* Reuse image handle geometry inside selectable graph cards */
+.note-graph-card .ni-h {
+    position: absolute;
+    width: 11px;
+    height: 11px;
+    background: #ffffff;
+    border: 2px solid var(--accent, #2563eb);
+    border-radius: 50%;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.22);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.12s ease, background-color 0.12s ease;
+    z-index: 9;
+    box-sizing: border-box;
+    touch-action: none;
+}
+.note-graph-card .ni-h::after {
+    content: '';
+    position: absolute;
+    inset: -9px;
+}
+.note-graph-card .ni-h:hover {
+    background: var(--accent, #2563eb);
+}
+.note-graph-card .ni-tl { top: -6px; left: -6px; cursor: nwse-resize; }
+.note-graph-card .ni-tr { top: -6px; right: -6px; cursor: nesw-resize; }
+.note-graph-card .ni-bl { bottom: -6px; left: -6px; cursor: nesw-resize; }
+.note-graph-card .ni-br { bottom: -6px; right: -6px; cursor: nwse-resize; }
+.note-graph-card .ni-ml { left: -6px; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+.note-graph-card .ni-mr { right: -6px; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+.note-graph-card.is-selected .ni-h {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
+/* Compact Floating Action Bar (visible only while selected) */
+.note-graph-float-bar {
+    position: absolute;
+    top: -42px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 6px;
+    background: #0f172a;
+    color: #f8fafc;
+    border-radius: 10px;
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.28);
+    z-index: 12;
+    white-space: nowrap;
+    max-width: min(94vw, 420px);
+    overflow-x: auto;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.12s ease;
+}
+.note-graph-card.is-selected .note-graph-float-bar {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
+.ng-fb-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding-inline-end: 4px;
+    border-inline-end: 1px solid rgba(148, 163, 184, 0.35);
+}
+.ng-fb-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: #e2e8f0;
+    border-radius: 6px;
+    padding: 3px 6px;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.2;
+    cursor: pointer;
+    transition: background-color 0.12s ease, color 0.12s ease;
+}
+.ng-fb-btn.ng-fb-text {
+    font-size: 11px;
+    padding: 4px 7px;
+}
+.ng-fb-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+}
+.ng-fb-btn.is-active {
+    background: #2563eb;
+    color: #ffffff;
+}
+.ng-fb-btn.ng-fb-danger {
+    color: #fca5a5;
+}
+.ng-fb-btn.ng-fb-danger:hover {
+    background: #dc2626;
+    color: #ffffff;
+}
+.note-graph-size-badge {
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.88);
+    color: #f8fafc;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    font-weight: 700;
+    pointer-events: none;
+    z-index: 11;
+}
+.note-graph-size-badge.hidden { display: none !important; }
+.note-graph-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+.note-graph-card-title-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+.note-graph-card-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: #0f172a;
+    word-break: break-word;
+}
+.note-graph-card-date {
+    font-size: 11px;
+    color: #64748b;
+}
+.note-graph-del-btn {
+    border: 1px solid #fecaca;
+    background: #fef2f2;
+    color: #b91c1c;
+    border-radius: 7px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.note-graph-del-btn:hover { background: #fee2e2; }
+.note-graph-formula {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 7px 10px;
+    margin-bottom: 8px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #0f172a;
+    text-align: center;
+    unicode-bidi: isolate;
+    direction: ltr;
+    overflow-wrap: anywhere;
+}
+.note-graph-img-wrap {
+    background: #ffffff;
+    border: none;
+    border-radius: 6px;
+    padding: 0;
+    text-align: center;
+}
+.note-graph-card.mode-full .note-graph-img-wrap {
+    border: 1px solid #e2e8f0;
+    padding: 6px;
+}
+.note-graph-img {
+    display: block;
+    max-width: 100%;
+    width: auto;
+    height: auto;
+    margin: 0 auto;
+    background: #ffffff;
+    border-radius: 4px;
+}
+
+/* Custom Axis Scale Controls (above #mathChart) */
+.graph-scale-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 10px 0 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+}
+.graph-scale-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.graph-scale-group-title {
+    font-size: 12px;
+    font-weight: 800;
+    color: #1e3a8a;
+    min-width: 118px;
+}
+.graph-scale-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #334155;
+}
+.graph-scale-field input {
+    width: 110px;
+    padding: 5px 8px;
+    border-radius: 7px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #0f172a;
+    font-size: 12.5px;
+}
+.graph-scale-field.is-short input {
+    width: 68px;
+    text-align: center;
+}
+.graph-scale-field.is-scale input {
+    width: 72px;
+    text-align: center;
+    font-family: 'IBM Plex Mono', monospace;
+}
+.graph-scale-field.is-scale span {
+    font-family: 'IBM Plex Mono', monospace;
+    direction: ltr;
+    unicode-bidi: isolate;
+    color: #1d4ed8;
+    font-weight: 700;
+}
+.graph-result-readout {
+    font-size: 12px;
+    font-weight: 700;
+    color: #065f46;
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    border-radius: 7px;
+    padding: 4px 10px;
+    unicode-bidi: isolate;
+}
+.graph-scale-legend-bar {
+    font-size: 12px;
+    font-weight: 700;
+    color: #1e3a8a;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-radius: 8px;
+    padding: 6px 10px;
+    text-align: center;
+}
+
+/* Structured Graph Note Card Elements */
+.note-graph-result {
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    border-radius: 8px;
+    padding: 5px 10px;
+    margin-bottom: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #065f46;
+    text-align: right;
+}
+.note-graph-scale-legend {
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-radius: 8px;
+    padding: 5px 10px;
+    margin-bottom: 8px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #1e3a8a;
+    text-align: center;
+}
+.note-graph-svg-wrap {
+    background: #ffffff;
+    border: none;
+    border-radius: 6px;
+    padding: 0;
+    overflow-x: auto;
+    text-align: center;
+}
+.note-graph-card.mode-full .note-graph-svg-wrap {
+    border: 1px solid #e2e8f0;
+    padding: 6px;
+}
+.note-graph-svg-wrap svg {
+    display: block;
+    margin: 0 auto;
+    max-width: 100%;
+    height: auto;
+    background: #ffffff;
+}
+.note-graph-svg-wrap.is-resized svg {
+    width: 100% !important;
+    height: auto !important;
+    max-width: 100% !important;
+}
+.note-graph-svg-meta {
+    font-size: 10.5px;
+    color: #64748b;
+    margin-top: 4px;
+    text-align: center;
+}
+.graph-card-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+}
+.note-graph-edit-btn {
+    border: 1px solid #bfdbfe;
+    background: #eff6ff;
+    color: #1d4ed8;
+    border-radius: 7px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.note-graph-edit-btn:hover { background: #dbeafe; }
+.note-graph-inline-editor {
+    background: #f8fafc;
+    border: 1px dashed #93c5fd;
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.note-graph-inline-editor.hidden { display: none !important; }
+.note-graph-edit-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 11.5px;
+}
+.note-graph-edit-label {
+    font-weight: 700;
+    color: #1e3a8a;
+    min-width: 104px;
+}
+.note-graph-edit-row input {
+    width: 82px;
+    padding: 4px 6px;
+    border-radius: 6px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #0f172a;
+    font-size: 11.5px;
+}
+.ng-scale-lbl {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: 'IBM Plex Mono', monospace;
+    direction: ltr;
+    unicode-bidi: isolate;
+    font-weight: 700;
+    color: #1e40af;
+}
+.ng-scale-lbl input { width: 58px; text-align: center; }
+.note-graph-edit-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+}
+.note-graph-save-scale-btn {
+    background: #1d4ed8;
+    color: #ffffff;
+    border: none;
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.note-graph-cancel-scale-btn {
+    background: #ffffff;
+    color: #475569;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.pdf-image-fallback-notice {
+    border: 1px dashed #d97706;
+    background: #fffbeb;
+    color: #92400e;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 12px;
+    text-align: center;
+    break-inside: avoid;
+    page-break-inside: avoid;
+}
+
+.doc-switcher-thumb {
+    width: 44px;
+    height: 32px;
+    object-fit: contain;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    flex-shrink: 0;
+}
+.doc-switcher-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+    text-align: right;
+}
+.doc-switcher-formula {
+    font-size: 11px;
+    color: #1d4ed8;
+    font-family: 'IBM Plex Mono', monospace;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 240px;
+    align-self: flex-start;
+}
+
+#sspPrintOnlyHost { display: none; }
+
+@media (pointer: coarse) {
+    .note-graph-card .ni-h {
+        width: 14px;
+        height: 14px;
+    }
+}
+
+@media (max-width: 640px) {
+    .graph-scale-group-title { min-width: 100%; }
+    .graph-scale-field input { width: 92px; }
+    .note-graph-edit-label { min-width: 100%; }
+    .note-graph-stage.is-wrap .note-graph-card.align-left,
+    .note-graph-stage.is-wrap .note-graph-card.align-right {
+        float: none;
+        margin: 12px auto;
+    }
+}
+
 @media print {
-    .note-el-del-btn, .nt-grip, .ni-h, .ni-rot, .note-undo-bar { display: none !important; }
+    .note-el-del-btn, .nt-grip, .ni-h, .ni-rot, .note-undo-bar, .graph-card-actions, .note-graph-float-bar, .note-graph-edit-btn, .note-graph-inline-editor, .note-graph-size-badge, .graph-drop-indicator, .graph-snap-guide, .drag-ghost, .note-pdf-export-status, .no-print {
+        display: none !important;
+    }
+    .note-graph-card,
+    .note-graph-card.is-selected,
+    .note-graph-card.drag-source,
+    .note-graph-card.is-pressing,
+    .note-graph-card.is-dragging {
+        outline: none !important;
+        border-color: transparent !important;
+        box-shadow: none !important;
+        pointer-events: none !important;
+        opacity: 1 !important;
+        -webkit-touch-callout: default !important;
+    }
+    .note-graph-card.mode-clean {
+        padding: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+    }
+    body.ssp-printing-pdf > *:not(#sspPrintOnlyHost) {
+        display: none !important;
+    }
+    body.ssp-printing-pdf #sspPrintOnlyHost {
+        display: block !important;
+        background: #ffffff !important;
+        color: #0f172a !important;
+        direction: rtl !important;
+        width: 100% !important;
+    }
+    .note-graph-stage, .note-graph-card, .pdf-graph-stage, .pdf-graph-card, .pdf-image-fallback-notice, .note-img, figure, table, tr, .katex-formula-block {
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+    }
+    .note-graph-img, .pdf-graph-card img, .note-img img {
+        max-width: 100% !important;
+        height: auto !important;
+        background: #ffffff !important;
+    }
+    .note-graph-svg-wrap:not(.is-resized) svg, .pdf-graph-svg-wrap:not(.is-resized) svg {
+        max-width: none !important;
+        max-height: none !important;
+        background: #ffffff !important;
+    }
+    .note-graph-svg-wrap.is-resized svg, .pdf-graph-svg-wrap.is-resized svg {
+        width: 100% !important;
+        max-width: 100% !important;
+        height: auto !important;
+        background: #ffffff !important;
+    }
 }
 
 /* ghost that follows the finger/pointer while moving */

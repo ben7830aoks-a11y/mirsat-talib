@@ -172,6 +172,12 @@ test('Security Audit: Server HTTP & WebSocket authentication, ownership, caching
                     return { exists: () => value !== undefined, val: () => value === undefined ? null : structuredClone(value) };
                 },
                 async remove() { delete battleState[rtdbPath]; },
+                async update(updates) {
+                    if (!battleState[rtdbPath] || typeof battleState[rtdbPath] !== 'object') {
+                        battleState[rtdbPath] = {};
+                    }
+                    Object.assign(battleState[rtdbPath], updates);
+                },
                 async transaction(updater) {
                     const current = battleState[rtdbPath] === undefined ? null : structuredClone(battleState[rtdbPath]);
                     const next = updater(current);

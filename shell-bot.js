@@ -588,7 +588,14 @@
             showToast(successMessage || 'تم إرسال النص إلى ملاحظتك بنجاح 📝');
         }
         function sendCalcToNote() { const val = document.getElementById('calcScreen').value.trim(); if (!val) { showToast('لا توجد نتيجة لإرسالها', true); return; } appendToActiveNote(`🔢 نتيجة الآلة الحاسبة: ${val}`, 'تم إرسال النتيجة إلى ملاحظتك 📝'); }
-        function sendFunctionToNote() { const expr = document.getElementById('funcInput').value.trim(); if (!expr) { showToast('أدخل دالة أولاً', true); return; } appendToActiveNote(`📈 دالة رياضية: f(x) = ${expr}`, 'تم إرسال الدالة إلى ملاحظتك 📝'); }
+        function sendFunctionToNote() {
+            if (typeof window.captureAndSendGraphToNote === 'function') {
+                return window.captureAndSendGraphToNote();
+            }
+            const expr = (document.getElementById('funcInput')?.value || '').trim();
+            if (!expr) { showToast('أدخل دالة أولاً', true); return; }
+            appendToActiveNote(`📈 دالة رياضية: f(x) = ${expr}`, 'تم إرسال المعادلة فقط — تعذر التقاط صورة المنحنى');
+        }
 
         /* ==================== تهيئة عامة ==================== */
         function initWorkspaceData() {
