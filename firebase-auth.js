@@ -345,7 +345,7 @@
             if (window.addEventListener !== origWinAdd) window.addEventListener = origWinAdd;
         };
         const s = document.createElement('script');
-        s.src = 'app.js?v=6';
+        s.src = 'app.js?v=7';
         // The notes upgrade must load after app.js so it can replace the older handlers.
         s.onload = () => {
             restoreEventListeners();

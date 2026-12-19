@@ -4311,10 +4311,11 @@ body:has(#section-arena2:not(.hidden)) #invPanel {
 }
 
 .sp-video-error {
-    padding: 8px 12px;
-    font-size: 12px;
-    color: #fca5a5;
-    background: rgba(127, 29, 29, 0.45);
+    padding: 14px 16px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #475569;
+    background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
     text-align: center;
 }
 
@@ -4584,44 +4585,17 @@ body:has(#section-arena2:not(.hidden)) #invPanel {
     .sp-header-row {
         gap: 10px;
     }
-    .sp-header-row > div {
-        flex: 1 1 100%;
-        min-width: 0;
-    }
-    .sp-header-row > button {
-        width: 100%;
-        justify-content: center;
-    }
-    .sp-search-row {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 6px;
-    }
-    .sp-search-input,
-    .sp-sort-select {
-        grid-column: 1 / -1;
-        width: 100%;
-        min-width: 0;
-    }
-    .sp-toggle-pill,
-    .sp-reset-pill {
-        width: 100%;
-        padding: 8px 6px;
-        font-size: 12px;
-        text-align: center;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-    .sp-reset-pill {
-        grid-column: 1 / -1;
+    .sp-search-row:not(.sp-search-compact-row) {
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 8px;
     }
     .sp-domain-pills {
-        gap: 5px;
+        gap: 6px;
     }
     .sp-domain-pill {
-        font-size: 11.5px;
-        padding: 5px 9px;
+        font-size: 12px;
+        padding: 6px 10px;
     }
     .calc-container {
         width: 100%;
@@ -5966,27 +5940,36 @@ body:has(#section-aiAssistant:not(.hidden)) .main-area {
 
 /* ==================== 15. Projects Sharing Compact Search & Social-Feed Cards ==================== */
 #section-sharing > .card.sp-shell-card {
-    padding: 14px 14px 18px;
+    width: 100%;
+    max-width: 760px;
+    margin-inline: auto;
+    padding: 16px 16px 108px;
     background: var(--ds-canvas, #f8fafc);
     border: none;
     box-shadow: none;
+    box-sizing: border-box;
 }
 
 .sp-header-compact {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 10px;
+    flex-wrap: nowrap;
+    gap: 12px;
+    margin-bottom: 12px;
     padding: 0 2px;
+    min-width: 0;
 }
 
 .sp-page-title {
     margin: 0;
-    font-size: 18px;
+    font-size: clamp(17px, 2.2vw, 22px);
     font-weight: 800;
+    line-height: 1.35;
     color: var(--ds-text, #0f172a);
     letter-spacing: -0.01em;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .sp-publish-btn {
@@ -6017,11 +6000,12 @@ body:has(#section-aiAssistant:not(.hidden)) .main-area {
 }
 
 .sp-search-compact-row {
-    display: flex !important;
-    flex-wrap: nowrap !important;
+    display: flex;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 8px;
     width: 100%;
+    min-width: 0;
 }
 
 .sp-search-field {
@@ -6255,10 +6239,16 @@ body:has(#section-aiAssistant:not(.hidden)) .main-area {
 
 .sp-social-title {
     margin: 0 0 2px !important;
-    font-size: 15.5px !important;
+    font-size: clamp(14.5px, 1.8vw, 16.5px) !important;
     font-weight: 700 !important;
-    line-height: 1.35 !important;
+    line-height: 1.4 !important;
     color: #0f172a !important;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    white-space: normal;
+    text-align: start;
 }
 
 .sp-social-meta {
@@ -6555,10 +6545,17 @@ body:has(#section-aiAssistant:not(.hidden)) .main-area {
     text-align: end;
     word-break: break-word;
 }
+.sp-detail-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-top: 4px;
+}
 .sp-detail-link-btn {
-    align-self: flex-start;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     min-height: 38px;
     padding: 0 16px;
     border-radius: 999px;
@@ -6568,13 +6565,100 @@ body:has(#section-aiAssistant:not(.hidden)) .main-area {
     font-size: 13px;
     font-weight: 700;
 }
+.sp-detail-secondary-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 38px;
+    padding: 0 16px;
+    border-radius: 999px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #1e293b;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.sp-detail-secondary-btn:hover {
+    background: #f1f5f9;
+    border-color: #94a3b8;
+}
 
+/* Desktop & Tablet Responsive Layout */
+@media (min-width: 768px) {
+    #section-sharing > .card.sp-shell-card {
+        max-width: 760px;
+        padding: 20px 24px 116px;
+    }
+    .sp-header-compact {
+        justify-content: flex-start;
+        gap: 14px;
+        margin-bottom: 14px;
+    }
+    .sp-page-title {
+        flex: 0 1 auto;
+    }
+    .sp-feed-list {
+        gap: 16px;
+    }
+    .sp-social-card {
+        padding: 18px 20px 10px !important;
+        border-radius: 18px !important;
+    }
+    .sp-social-text {
+        font-size: 14.5px;
+    }
+}
+
+/* Clear separation from the fixed floating AI bubble on medium/wide desktop */
+@media (min-width: 768px) and (max-width: 1279px) {
+    #section-sharing > .card.sp-shell-card {
+        padding-inline-end: 96px;
+        max-width: 820px;
+    }
+}
+
+@media (min-width: 1280px) {
+    #section-sharing > .card.sp-shell-card {
+        max-width: 780px;
+        padding: 24px 28px 124px;
+    }
+}
+
+/* Mobile Responsive Layout (same shared card component, compact spacing) */
 @media (max-width: 767px) {
     body:has(#section-sharing:not(.hidden)) #navDirectGroupBar {
         display: none !important;
     }
     #section-sharing > .card.sp-shell-card {
-        padding: 10px 8px 80px;
+        max-width: 100%;
+        padding: 10px 12px calc(96px + env(safe-area-inset-bottom));
+    }
+    .sp-header-compact {
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 10px;
+    }
+    .sp-page-title {
+        flex: 1 1 auto;
+    }
+    .sp-publish-btn {
+        min-height: 36px;
+        padding: 6px 12px !important;
+        font-size: 12.5px !important;
+    }
+    .sp-feed-list {
+        gap: 10px;
+    }
+    .sp-social-card {
+        width: 100%;
+        padding: 12px 14px 6px !important;
+        border-radius: 14px !important;
+    }
+    .sp-social-avatar {
+        width: 36px;
+        height: 36px;
+        font-size: 14px;
     }
     .sp-filter-sheet {
         position: fixed;

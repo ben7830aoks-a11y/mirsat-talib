@@ -267,263 +267,153 @@ function addProjectComment(projectId) {
     saveSharedProjects(true); renderSharedProjects(); showToast('تم إضافة تعليقك 💬');
 }
 
+const expandedLocalProjectIds = new Set();
+
+function buildLocalProjectMeta(proj) {
+    const spu = window.ShareProjectUtils;
+    if (spu && typeof spu.parseProjectContentMeta === 'function') {
+        return spu.parseProjectContentMeta(proj && proj.content, proj, {
+            allowDataUrl: true,
+            resolveVideoUrl: resolveLocalProjectVideoUrl,
+            resolveImageUrl: (id) => (window.ImageServer && typeof window.ImageServer.resolveUrl === 'function')
+                ? window.ImageServer.resolveUrl(id)
+                : ('/api/images/' + id)
+        });
+    }
+    return {
+        cleanText: String((proj && proj.content) || '').trim(),
+        summaryText: String((proj && proj.content) || '').trim(),
+        techSpecs: [],
+        images: resolveLocalProjectImages(proj),
+        tags: Array.isArray(proj && proj.tags) ? proj.tags : [],
+        link: '',
+        video: resolveLocalProjectVideo(proj)
+    };
+}
+
+function sendProjectSummaryToNotes(proj, meta) {
+    const m = meta || buildLocalProjectMeta(proj);
+    const videoNotePart = (m.video && m.video.src && !/^data:/i.test(m.video.src))
+        ? ('\nرابط الفيديو: ' + m.video.src)
+        : '';
+    const summary = `مشروع: ${proj.title || 'بدون عنوان'} (${proj.domain || 'عام'})\nبواسطة: ${proj.authorName || proj.author || 'طالب'}\n\n${m.cleanText || ''}${videoNotePart}${m.link ? '\nالرابط: ' + m.link : ''}`;
+    if (typeof window.appendToActiveNote === 'function') {
+        window.appendToActiveNote(summary, 'تم حفظ المشروع في دفتر ملاحظاتك');
+    } else {
+        openProjectInNotebook(proj.id);
+    }
+}
+
+function buildLocalCommentsDrawer(proj) {
+    const drawer = document.createElement('div');
+    drawer.className = 'comments-drawer';
+    if (Array.isArray(proj.comments) && proj.comments.length) {
+        proj.comments.forEach(c => {
+            const row = document.createElement('div');
+            row.className = 'comment-item-box sp-comment-row';
+            const body = document.createElement('div');
+            body.className = 'sp-comment-body';
+            const st = document.createElement('strong');
+            st.style.color = 'var(--ds-accent, #2563eb)';
+            st.textContent = `${c.author || 'طالب'}: `;
+            const sp = document.createElement('span');
+            sp.textContent = c.text || '';
+            body.append(st, sp);
+            row.appendChild(body);
+            drawer.appendChild(row);
+        });
+    } else {
+        const emptyC = document.createElement('div');
+        emptyC.style.cssText = 'font-size:12px;color:#64748b;margin-bottom:8px;';
+        emptyC.textContent = 'لا توجد تعليقات بعد.';
+        drawer.appendChild(emptyC);
+    }
+    const form = document.createElement('div');
+    form.className = 'sp-comment-form';
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.id = `commentInput-${proj.id}`;
+    inp.className = 'sp-comment-input';
+    inp.placeholder = 'اكتب تعليقاً...';
+    inp.setAttribute('aria-label', 'اكتب تعليقاً');
+    inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            addProjectComment(proj.id);
+        }
+    });
+    const sendB = document.createElement('button');
+    sendB.type = 'button';
+    sendB.className = 'sp-comment-submit';
+    sendB.textContent = 'إرسال';
+    sendB.onclick = () => addProjectComment(proj.id);
+    form.append(inp, sendB);
+    drawer.appendChild(form);
+    return drawer;
+}
+
 function renderSharedProjects() {
     const feed = document.getElementById('sharedProjectsFeed');
     if (!feed) return;
-    feed.innerHTML = '';
-    const actorKey = (currentUser && currentUser.id) ? currentUser.id : 'guest_user';
+    const spu = window.ShareProjectUtils;
+    if (!spu || typeof spu.buildProjectCardElement !== 'function') return;
 
+    feed.innerHTML = '';
+    if (!Array.isArray(sharedProjects) || !sharedProjects.length) {
+        const empty = document.createElement('div');
+        empty.className = 'sp-empty-state';
+        empty.textContent = 'لا توجد مشاريع منشورة بعد. اضغط على «+ نشر مشروع» لإضافة أول مشروع.';
+        feed.appendChild(empty);
+        return;
+    }
+
+    const actorKey = (currentUser && currentUser.id) ? currentUser.id : 'guest_user';
     sharedProjects.forEach(proj => {
-        const videoMeta = resolveLocalProjectVideo(proj);
-        const images = resolveLocalProjectImages(proj);
+        const meta = buildLocalProjectMeta(proj);
         const commentsCount = Array.isArray(proj.comments) ? proj.comments.length : 0;
         const isDrawerOpen = openCommentsDrawerIds.has(proj.id);
         const myReaction = (proj.userReactions && proj.userReactions[actorKey]) || null;
+        const likesCount = Number(proj.likes) || 0;
 
-        const card = document.createElement('article');
-        card.className = 'sp-card project-feed-card';
-
-        const topRow = document.createElement('div');
-        topRow.className = 'sp-card-top';
-
-        const authorWrap = document.createElement('div');
-        authorWrap.className = 'sp-author-wrap';
-        const authorMeta = document.createElement('div');
-        authorMeta.className = 'sp-author-meta';
-
-        const titleRow = document.createElement('div');
-        titleRow.className = 'sp-card-title-row';
-        const titleEl = document.createElement('strong');
-        titleEl.className = 'sp-card-title';
-        titleEl.style.cursor = 'pointer';
-        titleEl.textContent = proj.title || 'مشروع بدون عنوان';
-        titleEl.onclick = () => openProjectPreview(proj.id);
-        titleRow.appendChild(titleEl);
-        const statusWrap = document.createElement('span');
-        statusWrap.innerHTML = getProjectStatusBadge(proj);
-        if (statusWrap.firstElementChild) titleRow.appendChild(statusWrap.firstElementChild);
-
-        const authorSub = document.createElement('div');
-        authorSub.className = 'sp-author-sub';
-        authorSub.append('بواسطة: ');
-        const authorSpan = document.createElement('span');
-        authorSpan.className = 'sensitive-content';
-        authorSpan.style.cssText = 'cursor:pointer; color:var(--accent); font-weight:700;';
-        authorSpan.textContent = proj.author || 'طالب';
-        authorSpan.onclick = () => showStudentProfileModal(proj.author || 'طالب', proj.authorId || '#1001');
-        const idPill = document.createElement('span');
-        idPill.className = 'player-id-pill';
-        idPill.style.cursor = 'pointer';
-        idPill.textContent = proj.authorId || '#1001';
-        idPill.onclick = () => showStudentProfileModal(proj.author || 'طالب', proj.authorId || '#1001');
-        authorSub.append(authorSpan, ' ', idPill);
-
-        authorMeta.append(titleRow, authorSub);
-        authorWrap.appendChild(authorMeta);
-
-        const badgesWrap = document.createElement('div');
-        badgesWrap.className = 'sp-card-badges';
-
-        if (videoMeta && videoMeta.src) {
-            const vBadge = document.createElement('span');
-            vBadge.className = 'sp-video-badge';
-            vBadge.textContent = '🎬 فيديو';
-            badgesWrap.appendChild(vBadge);
-        }
-
-        const domBadge = document.createElement('span');
-        domBadge.className = 'domain-badge';
-        domBadge.textContent = proj.domain || 'أخرى';
-
-        const previewBtn = document.createElement('button');
-        previewBtn.type = 'button';
-        previewBtn.className = 'copy-mini-btn';
-        previewBtn.style.cssText = 'font-size:11px; padding:4px 8px;';
-        previewBtn.textContent = '👁️ معاينة مباشرة';
-        previewBtn.onclick = () => openProjectPreview(proj.id);
-
-        const noteBtn = document.createElement('button');
-        noteBtn.type = 'button';
-        noteBtn.className = 'copy-mini-btn';
-        noteBtn.style.cssText = 'font-size:11px; padding:4px 8px; background:var(--primary); color:#fff; border:none;';
-        noteBtn.textContent = '📝 للمستندات';
-        noteBtn.onclick = () => openProjectInNotebook(proj.id);
-
-        badgesWrap.append(domBadge, previewBtn, noteBtn);
-        topRow.append(authorWrap, badgesWrap);
-        card.appendChild(topRow);
-
-        if (videoMeta && videoMeta.src) {
-            const videoWrap = document.createElement('div');
-            videoWrap.className = 'sp-video-wrap';
-            const videoEl = document.createElement('video');
-            videoEl.className = 'sp-video-player';
-            videoEl.controls = true;
-            videoEl.playsInline = true;
-            videoEl.setAttribute('playsinline', '');
-            videoEl.preload = 'metadata';
-            videoEl.setAttribute('aria-label', proj.title || 'فيديو المشروع');
-            const fallbackNote = document.createElement('div');
-            fallbackNote.className = 'sp-video-error hidden';
-            fallbackNote.textContent = 'تعذر تشغيل ملف الفيديو حالياً — الملف غير متوفر على الخادم.';
-            const showVideoFallback = () => {
-                videoEl.classList.add('hidden');
-                fallbackNote.classList.remove('hidden');
-            };
-            if (window.ImageServer && typeof window.ImageServer.attachSafeVideo === 'function') {
-                window.ImageServer.attachSafeVideo(
-                    videoEl,
-                    videoMeta.id || videoMeta.src,
-                    (images[0] && images[0].src) || '',
-                    showVideoFallback
-                );
-            } else {
-                videoEl.addEventListener('error', showVideoFallback);
-                videoEl.src = videoMeta.src;
-                if (images[0] && images[0].src) videoEl.poster = images[0].src;
-            }
-            videoWrap.append(videoEl, fallbackNote);
-            card.appendChild(videoWrap);
-        }
-
-        const extraImages = videoMeta ? images.slice(1) : images;
-        if (extraImages.length) {
-            const gallery = document.createElement('div');
-            gallery.className = 'sp-gallery ' + (extraImages.length === 1 ? 'sp-gallery-single' : 'sp-gallery-grid');
-            extraImages.forEach((imgObj, idx) => {
-                const fig = document.createElement('div');
-                fig.className = 'sp-gallery-item';
-                const imgEl = document.createElement('img');
-                imgEl.loading = 'lazy';
-                imgEl.alt = `${proj.title || 'صورة'} (${idx + 1})`;
-                const markBroken = () => {
-                    fig.classList.add('is-broken');
-                    const errEl = document.createElement('div');
-                    errEl.className = 'sp-img-fallback';
-                    errEl.textContent = 'الصورة غير متوفرة حالياً';
-                    fig.replaceChildren(errEl);
-                };
-                fig.appendChild(imgEl);
-                if (window.ImageServer && typeof window.ImageServer.attachSafeImage === 'function') {
-                    window.ImageServer.attachSafeImage(imgEl, imgObj.id || imgObj.src, markBroken);
-                } else {
-                    imgEl.onerror = markBroken;
-                    imgEl.src = imgObj.src;
+        const card = spu.buildProjectCardElement(proj, meta, {
+            likesCount,
+            commentsCount,
+            userLiked: myReaction === 'like',
+            commentsOpen: isDrawerOpen,
+            isExpanded: expandedLocalProjectIds.has(proj.id),
+            canDelete: false,
+            onSendToNotes: (p, m) => sendProjectSummaryToNotes(p, m),
+            onOpenDetails: (p, m) => spu.openProjectDetailDialog(p, m, {
+                onSendToNotes: (dp, dm) => sendProjectSummaryToNotes(dp, dm)
+            }),
+            onCopyLink: (p, m) => {
+                const linkToCopy = m.link || (window.location ? window.location.href : '') || `${p.title || ''}`;
+                if (typeof copyTextToClipboard === 'function') copyTextToClipboard(linkToCopy, 'تم نسخ الرابط');
+            },
+            onToggleExpand: (p) => {
+                if (expandedLocalProjectIds.has(p.id)) expandedLocalProjectIds.delete(p.id);
+                else expandedLocalProjectIds.add(p.id);
+                renderSharedProjects();
+            },
+            onToggleLike: (p) => toggleProjectReaction(p.id, 'like'),
+            onToggleComments: (p) => toggleCommentsDrawer(p.id),
+            onShare: async (p, m) => {
+                const socialUtils = window.SocialActionsUtils;
+                if (socialUtils && typeof socialUtils.buildProjectShareData === 'function' && typeof socialUtils.shareCardContent === 'function') {
+                    const payload = socialUtils.buildProjectShareData(p, m);
+                    await socialUtils.shareCardContent(payload);
+                } else if (typeof copyTextToClipboard === 'function') {
+                    copyTextToClipboard(`${p.title || ''}\n\n${m.cleanText || ''}`.trim(), 'تم نسخ الرابط');
                 }
-                gallery.appendChild(fig);
-            });
-            card.appendChild(gallery);
-        }
-
-        const codeBox = document.createElement('div');
-        codeBox.className = 'code-preview-box sensitive-content';
-        codeBox.style.cssText = 'direction:ltr; unicode-bidi:plaintext; text-align:left; max-height:160px; overflow-y:auto;';
-        codeBox.textContent = proj.content || '';
-        card.appendChild(codeBox);
-
-        const utilityRow = document.createElement('div');
-        utilityRow.className = 'sp-utility-row';
-        const utilityGroup = document.createElement('div');
-        utilityGroup.className = 'sp-utility-group';
-
-        const usefulBtn = document.createElement('button');
-        usefulBtn.type = 'button';
-        usefulBtn.className = 'sp-utility-btn';
-        usefulBtn.textContent = 'مفيد 👍';
-        usefulBtn.onclick = () => markProjectUseful(proj.id);
-
-        const reportBtn = document.createElement('button');
-        reportBtn.type = 'button';
-        reportBtn.className = 'sp-utility-btn';
-        reportBtn.style.cssText = 'color:#ef4444; border-color:rgba(239,68,68,0.3);';
-        reportBtn.textContent = 'إبلاغ ⚠️';
-        reportBtn.onclick = () => reportProject(proj.id);
-
-        utilityGroup.append(usefulBtn, reportBtn);
-        utilityRow.appendChild(utilityGroup);
-        card.appendChild(utilityRow);
-
-        const actionsBar = document.createElement('div');
-        actionsBar.className = 'sp-fb-actions fb-card-actions';
-        actionsBar.setAttribute('role', 'group');
-        actionsBar.setAttribute('aria-label', 'تفاعلات المشروع');
-
-        const likeBtn = document.createElement('button');
-        likeBtn.type = 'button';
-        likeBtn.className = `fb-action-btn ${myReaction === 'like' ? 'is-liked' : ''}`;
-        likeBtn.setAttribute('aria-pressed', myReaction === 'like' ? 'true' : 'false');
-        likeBtn.innerHTML = `<svg class="fb-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"/><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg><span>أعجبني</span><span class="fb-action-count">${Number(proj.likes) || 0}</span>`;
-        likeBtn.onclick = () => toggleProjectReaction(proj.id, 'like');
-
-        const cmtBtn = document.createElement('button');
-        cmtBtn.type = 'button';
-        cmtBtn.className = `fb-action-btn ${isDrawerOpen ? 'is-active' : ''}`;
-        cmtBtn.setAttribute('aria-expanded', isDrawerOpen ? 'true' : 'false');
-        cmtBtn.innerHTML = `<svg class="fb-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg><span>تعليق</span><span class="fb-action-count">${commentsCount}</span>`;
-        cmtBtn.onclick = () => toggleCommentsDrawer(proj.id);
-
-        const shareBtn = document.createElement('button');
-        shareBtn.type = 'button';
-        shareBtn.className = 'fb-action-btn';
-        shareBtn.innerHTML = `<svg class="fb-action-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg><span>مشاركة</span>`;
-        shareBtn.onclick = async () => {
-            const socialUtils = window.SocialActionsUtils;
-            if (socialUtils && typeof socialUtils.buildProjectShareData === 'function' && typeof socialUtils.shareCardContent === 'function') {
-                const payload = socialUtils.buildProjectShareData(proj, meta);
-                await socialUtils.shareCardContent(payload);
-            } else if (typeof copyTextToClipboard === 'function') {
-                copyTextToClipboard(`${proj.title || ''}\n\n${proj.content || ''}`.trim(), 'تم نسخ الرابط');
-            }
-        };
-
-        actionsBar.append(likeBtn, cmtBtn, shareBtn);
-        card.appendChild(actionsBar);
-
-        if (isDrawerOpen) {
-            const drawer = document.createElement('div');
-            drawer.className = 'comments-drawer';
-            if (Array.isArray(proj.comments) && proj.comments.length) {
-                proj.comments.forEach(c => {
-                    const row = document.createElement('div');
-                    row.className = 'comment-item-box sp-comment-row';
-                    const body = document.createElement('div');
-                    body.className = 'sp-comment-body';
-                    const st = document.createElement('strong');
-                    st.style.color = 'var(--accent)';
-                    st.textContent = `${c.author || 'طالب'}: `;
-                    const sp = document.createElement('span');
-                    sp.textContent = c.text || '';
-                    body.append(st, sp);
-                    row.appendChild(body);
-                    drawer.appendChild(row);
-                });
-            } else {
-                const emptyC = document.createElement('div');
-                emptyC.style.cssText = 'font-size:12px;color:#64748b;margin-bottom:8px;';
-                emptyC.textContent = 'لا توجد تعليقات بعد.';
-                drawer.appendChild(emptyC);
-            }
-            const form = document.createElement('div');
-            form.className = 'sp-comment-form';
-            const inp = document.createElement('input');
-            inp.type = 'text';
-            inp.id = `commentInput-${proj.id}`;
-            inp.className = 'sp-comment-input';
-            inp.placeholder = 'اكتب تعليقك...';
-            inp.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') addProjectComment(proj.id);
-            });
-            const sendB = document.createElement('button');
-            sendB.type = 'button';
-            sendB.className = 'sp-comment-submit';
-            sendB.textContent = 'إرسال';
-            sendB.onclick = () => addProjectComment(proj.id);
-            form.append(inp, sendB);
-            drawer.appendChild(form);
-            card.appendChild(drawer);
-        }
-
-        feed.appendChild(card);
+            },
+            onImageClick: (src, caption) => {
+                if (typeof openProjectImageLightbox === 'function') {
+                    openProjectImageLightbox(src, caption);
+                }
+            },
+            commentsDrawer: isDrawerOpen ? buildLocalCommentsDrawer(proj) : null
+        });
+        if (card) feed.appendChild(card);
     });
 }
 
@@ -559,140 +449,13 @@ function showStudentProfileModal(author, authorId) {
 function openProjectPreview(projectId) {
     const proj = sharedProjects.find(p => String(p.id) === String(projectId));
     if (!proj) return;
-    const videoMeta = resolveLocalProjectVideo(proj);
-    const images = resolveLocalProjectImages(proj);
-
-    let modal = document.getElementById('projectPreviewModal');
-    if (!modal) {
-        modal = document.createElement('div');
-        modal.id = 'projectPreviewModal';
-        modal.className = 'modal-overlay';
-        modal.onclick = (e) => { if (e.target === modal) modal.classList.add('hidden'); };
-        document.body.appendChild(modal);
-    }
-    modal.innerHTML = '';
-
-    const box = document.createElement('div');
-    box.className = 'modal-box';
-    box.style.cssText = 'max-width:640px; max-height:85vh; overflow-y:auto;';
-    box.onclick = (e) => e.stopPropagation();
-
-    const header = document.createElement('div');
-    header.style.cssText = 'display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:12px;';
-    const h3 = document.createElement('h3');
-    h3.className = 'sensitive-content';
-    h3.style.cssText = 'color:var(--accent); margin:0; min-width:0; flex:1; overflow-wrap:anywhere; word-break:break-word;';
-    h3.textContent = proj.title || '';
-    const closeX = document.createElement('button');
-    closeX.type = 'button';
-    closeX.className = 'word-tool-btn';
-    closeX.style.flexShrink = '0';
-    closeX.textContent = '✕';
-    closeX.onclick = () => modal.classList.add('hidden');
-    header.append(h3, closeX);
-
-    const metaRow = document.createElement('div');
-    metaRow.style.cssText = 'display:flex; gap:10px; align-items:center; margin-bottom:12px; font-size:12px; color:#64748b; flex-wrap:wrap; min-width:0;';
-    const bySpan = document.createElement('span');
-    bySpan.innerHTML = `بواسطة: <strong class="sensitive-content">${escapeHtml(proj.author || 'طالب')}</strong> (${escapeHtml(proj.authorId || '#1001')})`;
-    const domSpan = document.createElement('span');
-    domSpan.className = 'domain-badge';
-    domSpan.textContent = proj.domain || 'أخرى';
-    metaRow.append(bySpan, '•', domSpan);
-    if (videoMeta && videoMeta.src) {
-        const vb = document.createElement('span');
-        vb.className = 'sp-video-badge';
-        vb.textContent = '🎬 فيديو';
-        metaRow.appendChild(vb);
-    }
-    const statusHolder = document.createElement('span');
-    statusHolder.innerHTML = getProjectStatusBadge(proj);
-    if (statusHolder.firstElementChild) metaRow.appendChild(statusHolder.firstElementChild);
-
-    box.append(header, metaRow);
-
-    if (videoMeta && videoMeta.src) {
-        const vWrap = document.createElement('div');
-        vWrap.className = 'sp-video-wrap';
-        vWrap.style.marginBottom = '14px';
-        const vEl = document.createElement('video');
-        vEl.className = 'sp-video-player';
-        vEl.controls = true;
-        vEl.playsInline = true;
-        vEl.setAttribute('playsinline', '');
-        vEl.preload = 'metadata';
-        const vFallback = document.createElement('div');
-        vFallback.className = 'sp-video-error hidden';
-        vFallback.textContent = 'تعذر تشغيل ملف الفيديو حالياً — الملف غير متوفر على الخادم.';
-        const onVidFail = () => {
-            vEl.classList.add('hidden');
-            vFallback.classList.remove('hidden');
-        };
-        if (window.ImageServer && typeof window.ImageServer.attachSafeVideo === 'function') {
-            window.ImageServer.attachSafeVideo(vEl, videoMeta.id || videoMeta.src, (images[0] && images[0].src) || '', onVidFail);
-        } else {
-            vEl.addEventListener('error', onVidFail);
-            vEl.src = videoMeta.src;
-            if (images[0] && images[0].src) vEl.poster = images[0].src;
-        }
-        vWrap.append(vEl, vFallback);
-        box.appendChild(vWrap);
-    } else if (images.length) {
-        const gal = document.createElement('div');
-        gal.className = 'sp-gallery ' + (images.length === 1 ? 'sp-gallery-single' : 'sp-gallery-grid');
-        gal.style.marginBottom = '14px';
-        images.forEach((imgObj) => {
-            const fig = document.createElement('div');
-            fig.className = 'sp-gallery-item';
-            const img = document.createElement('img');
-            img.alt = proj.title || 'صورة المشروع';
-            const onImgFail = () => {
-                fig.classList.add('is-broken');
-                const errEl = document.createElement('div');
-                errEl.className = 'sp-img-fallback';
-                errEl.textContent = 'الصورة غير متوفرة حالياً';
-                fig.replaceChildren(errEl);
-            };
-            fig.appendChild(img);
-            if (window.ImageServer && typeof window.ImageServer.attachSafeImage === 'function') {
-                window.ImageServer.attachSafeImage(img, imgObj.id || imgObj.src, onImgFail);
-            } else {
-                img.onerror = onImgFail;
-                img.src = imgObj.src;
-            }
-            gal.appendChild(fig);
+    const meta = buildLocalProjectMeta(proj);
+    const spu = window.ShareProjectUtils;
+    if (spu && typeof spu.openProjectDetailDialog === 'function') {
+        spu.openProjectDetailDialog(proj, meta, {
+            onSendToNotes: (p, m) => sendProjectSummaryToNotes(p, m)
         });
-        box.appendChild(gal);
     }
-
-    const codeBox = document.createElement('div');
-    codeBox.className = 'code-preview-box sensitive-content';
-    codeBox.style.cssText = 'max-height:300px; overflow-y:auto; margin-bottom:14px;';
-    codeBox.textContent = proj.content || '';
-    box.appendChild(codeBox);
-
-    const footer = document.createElement('div');
-    footer.style.cssText = 'display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;';
-    const openNoteBtn = document.createElement('button');
-    openNoteBtn.type = 'button';
-    openNoteBtn.className = 'btn';
-    openNoteBtn.style.cssText = 'background:var(--primary); font-size:12px;';
-    openNoteBtn.textContent = '📝 فتح في المستندات';
-    openNoteBtn.onclick = () => {
-        openProjectInNotebook(proj.id);
-        modal.classList.add('hidden');
-    };
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'btn';
-    closeBtn.style.cssText = 'background:#cbd5e1; color:#0f172a; font-size:12px;';
-    closeBtn.textContent = 'إغلاق';
-    closeBtn.onclick = () => modal.classList.add('hidden');
-    footer.append(openNoteBtn, closeBtn);
-
-    box.appendChild(footer);
-    modal.appendChild(box);
-    modal.classList.remove('hidden');
 }
 
 function openProjectInNotebook(projectId) {

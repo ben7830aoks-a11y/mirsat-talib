@@ -3538,141 +3538,27 @@ ${sciCtx}`;
         }
 
         function parseSharedProjectMeta(rawContent, proj) {
-            const images = [];
-            const tags = [];
-            let link = "";
-            let inlineVideoId = "";
-            let inlineVideoUrl = "";
-            let inlineVideoMime = "";
-            const lines = String(rawContent || "").split(/\r?\n/);
-            const cleanLines = [];
-
-            lines.forEach((line) => {
-                const trimmed = line.trim();
-                const imgIdMatch = trimmed.match(/^\[pimg:([a-zA-Z0-9_-]{8,40})\]$/);
-                if (imgIdMatch) {
-                    const id = imgIdMatch[1];
-                    const isValidId = (window.ImageServer && typeof window.ImageServer.isValidImageId === "function")
+            const spu = window.ShareProjectUtils;
+            if (spu && typeof spu.parseProjectContentMeta === "function") {
+                return spu.parseProjectContentMeta(rawContent, proj, {
+                    resolveApiUrl: resolveProjectApiUrl,
+                    resolveVideoUrl: resolveProjectVideoUrl,
+                    resolveImageUrl: (id) => (window.ImageServer && typeof window.ImageServer.resolveUrl === "function")
+                        ? window.ImageServer.resolveUrl(id)
+                        : resolveProjectApiUrl("/api/images/" + id),
+                    isValidImageId: (id) => (window.ImageServer && typeof window.ImageServer.isValidImageId === "function")
                         ? window.ImageServer.isValidImageId(id)
-                        : /^(im|img)_[a-zA-Z0-9_-]{8,40}$/.test(id);
-                    const imgSrc = isValidId
-                        ? ((window.ImageServer && typeof window.ImageServer.resolveUrl === "function")
-                            ? window.ImageServer.resolveUrl(id)
-                            : resolveProjectApiUrl("/api/images/" + id))
-                        : "";
-                    if (imgSrc) images.push({ kind: "id", id, src: imgSrc });
-                    return;
-                }
-                const imgUrlMatch = trimmed.match(/^\[pimgurl:(https:\/\/[^\s\]]+)\]$/);
-                if (imgUrlMatch) {
-                    const safeUrl = sanitizeHttpsUrl(imgUrlMatch[1]);
-                    if (safeUrl) images.push({ kind: "url", src: safeUrl });
-                    return;
-                }
-                const vidIdMatch = trimmed.match(/^\[pvideo:(vid_[a-zA-Z0-9_-]{8,40})\]$/);
-                if (vidIdMatch) {
-                    inlineVideoId = vidIdMatch[1];
-                    return;
-                }
-                const vidUrlMatch = trimmed.match(/^\[pvideourl:([^\s\]]+)\]$/);
-                if (vidUrlMatch) {
-                    inlineVideoUrl = vidUrlMatch[1];
-                    return;
-                }
-                const vidMimeMatch = trimmed.match(/^\[pvideomime:(video\/[a-z0-9.+-]+)\]$/i);
-                if (vidMimeMatch) {
-                    inlineVideoMime = vidMimeMatch[1].toLowerCase();
-                    return;
-                }
-                const tagsMatch = trimmed.match(/^\[ptags:([^\]\n]+)\]$/);
-                if (tagsMatch) {
-                    const parsedTags = (window.ShareProjectUtils && typeof window.ShareProjectUtils.parseShareTags === "function")
-                        ? window.ShareProjectUtils.parseShareTags(tagsMatch[1], 6)
-                        : tagsMatch[1].split(/[,،]+/).map((t) => t.replace(/[\[\]]/g, "").trim().slice(0, 24)).filter(Boolean);
-                    parsedTags.forEach((cleanTag) => {
-                        if (cleanTag && tags.length < 6 && !tags.includes(cleanTag)) tags.push(cleanTag);
-                    });
-                    return;
-                }
-                const linkMatch = trimmed.match(/^\[plink:(https:\/\/[^\s\]]+)\]$/);
-                if (linkMatch) {
-                    const safeLink = sanitizeHttpsUrl(linkMatch[1]);
-                    if (safeLink && !link) link = safeLink;
-                    return;
-                }
-                cleanLines.push(line);
-            });
-
-            if (proj && Array.isArray(proj.images) && !images.length) {
-                proj.images.slice(0, 4).forEach((item) => {
-                    if (!item) return;
-                    const rawId = String(item.id || "").trim();
-                    const isValidId = (window.ImageServer && typeof window.ImageServer.isValidImageId === "function")
-                        ? window.ImageServer.isValidImageId(rawId)
-                        : /^(im|img)_[a-zA-Z0-9_-]{8,40}$/.test(rawId);
-                    if (item.kind === "id" && isValidId) {
-                        const imgSrc = (window.ImageServer && typeof window.ImageServer.resolveUrl === "function")
-                            ? window.ImageServer.resolveUrl(rawId)
-                            : resolveProjectApiUrl("/api/images/" + rawId);
-                        if (imgSrc) images.push({ kind: "id", id: rawId, src: imgSrc });
-                    } else if (item.url || item.src) {
-                        const safe = sanitizeHttpsUrl(item.url || item.src);
-                        if (safe) images.push({ kind: "url", src: safe });
-                    }
+                        : /^(im|img)_[a-zA-Z0-9_-]{8,40}$/.test(String(id || "").trim())
                 });
             }
-
-            if (proj && Array.isArray(proj.tags) && !tags.length) {
-                proj.tags.slice(0, 6).forEach((t) => {
-                    const s = String(t || "").trim().slice(0, 24);
-                    if (s && !tags.includes(s)) tags.push(s);
-                });
-            }
-
-            const pObj = proj || {};
-            const allowLocalData = Boolean(pObj.__localFallback);
-            const video = normalizeProjectVideo(
-                pObj.video || {
-                    id: pObj.videoId || inlineVideoId,
-                    url: pObj.videoUrl || inlineVideoUrl,
-                    mime: pObj.videoMime || inlineVideoMime
-                },
-                allowLocalData
-            );
-
-            const fullCleanText = cleanLines.join("\n").trim();
-            const techSpecs = [];
-            const summaryLines = [];
-            const techLineRe = /^(?:[•\-*]\s*)?(?:عدد الشرائح|المدة الإجمالية|المدة|الحركة|الانتقال|الأبعاد|اسم الملف)\s*:/;
-            const webmFileRe = /\b[\w.-]+\.(?:webm|mp4|mov)\b/i;
-
-            cleanLines.forEach((rawLine) => {
-                const line = String(rawLine || "").trim();
-                if (!line) {
-                    if (summaryLines.length && summaryLines[summaryLines.length - 1] !== "") {
-                        summaryLines.push("");
-                    }
-                    return;
-                }
-                if (techLineRe.test(line)) {
-                    techSpecs.push(line.replace(/^[•\-*]\s*/, ""));
-                    return;
-                }
-                if (webmFileRe.test(line) && line.length < 90 && !/https?:\/\//i.test(line)) {
-                    techSpecs.push(line.replace(/^[•\-*]\s*/, ""));
-                    return;
-                }
-                summaryLines.push(rawLine);
-            });
-
             return {
-                cleanText: fullCleanText,
-                summaryText: summaryLines.join("\n").trim(),
-                techSpecs,
-                images: images.slice(0, 4),
-                tags,
-                link,
-                video
+                cleanText: String(rawContent || "").trim(),
+                summaryText: String(rawContent || "").trim(),
+                techSpecs: [],
+                images: [],
+                tags: [],
+                link: "",
+                video: null
             };
         }
 
@@ -3788,21 +3674,10 @@ ${sciCtx}`;
         }
 
         function formatProjectRelativeTime(ts) {
-            const num = Number(ts || 0);
-            if (!num) return "الآن";
-            const diffSec = Math.max(0, Math.floor((Date.now() - num) / 1000));
-            if (diffSec < 60) return "الآن";
-            const mins = Math.floor(diffSec / 60);
-            if (mins < 60) return `منذ ${mins} د`;
-            const hrs = Math.floor(mins / 60);
-            if (hrs < 24) return `منذ ${hrs} س`;
-            const days = Math.floor(hrs / 24);
-            if (days < 7) return `منذ ${days} ي`;
-            try {
-                return new Date(num).toLocaleDateString("ar-DZ");
-            } catch (_) {
-                return "";
+            if (window.ShareProjectUtils && typeof window.ShareProjectUtils.formatRelativeTimeAr === "function") {
+                return window.ShareProjectUtils.formatRelativeTimeAr(ts);
             }
+            return "الآن";
         }
 
         function compressProjectImageFallback(file) {
@@ -4029,7 +3904,31 @@ ${sciCtx}`;
             });
         }
 
+        function sendCloudProjectToNotes(proj, meta) {
+            const m = meta || parseSharedProjectMeta(proj && proj.content, proj);
+            const videoNotePart = (m.video && m.video.src && !/^data:/i.test(m.video.src))
+                ? ("\nرابط الفيديو: " + m.video.src)
+                : "";
+            const summary = `مشروع: ${proj.title || "بدون عنوان"} (${proj.domain || "عام"})\nبواسطة: ${proj.authorName || "طالب"}\n\n${m.cleanText || ""}${videoNotePart}${m.link ? "\nالرابط: " + m.link : ""}`;
+            if (typeof window.appendToActiveNote === "function") {
+                window.appendToActiveNote(summary, "تم حفظ المشروع في دفتر ملاحظاتك");
+            } else {
+                const ed = document.getElementById("wordRichEditor");
+                if (ed) {
+                    const pre = document.createElement("pre");
+                    pre.textContent = summary;
+                    ed.appendChild(pre);
+                    if (typeof updateCurrentNoteContent === "function") updateCurrentNoteContent();
+                    if (typeof showToast === "function") showToast("تم حفظ المشروع في ملاحظتك");
+                }
+            }
+        }
+
         function closeAllSpCardMenus() {
+            if (window.ShareProjectUtils && typeof window.ShareProjectUtils.closeAllProjectCardMenus === "function") {
+                window.ShareProjectUtils.closeAllProjectCardMenus(document);
+                return;
+            }
             document.querySelectorAll(".sp-card-menu.is-open").forEach((m) => m.classList.remove("is-open"));
             document.querySelectorAll(".sp-more-btn[aria-expanded='true']").forEach((b) => b.setAttribute("aria-expanded", "false"));
         }
@@ -4051,101 +3950,11 @@ ${sciCtx}`;
         }
 
         function openProjectDetailModal(proj, meta) {
-            const modal = document.getElementById("spProjectDetailModal");
-            const titleEl = document.getElementById("spDetailTitle");
-            const bodyEl = document.getElementById("spDetailBody");
-            if (!modal || !bodyEl) return;
-            closeAllSpCardMenus();
-
-            if (titleEl) titleEl.textContent = proj.title || "تفاصيل المشروع";
-            bodyEl.innerHTML = "";
-
-            const authorLine = document.createElement("div");
-            authorLine.className = "sp-detail-meta";
-            const relTime = formatProjectRelativeTime(proj.createdAt);
-            const parts = [proj.authorName || "طالب"];
-            if (proj.domain) parts.push(proj.domain);
-            if (relTime) parts.push(relTime);
-            authorLine.textContent = parts.join(" · ");
-            bodyEl.appendChild(authorLine);
-
-            if (meta.images && meta.images.length) {
-                const imgBox = document.createElement("div");
-                imgBox.className = "sp-detail-media";
-                const img = document.createElement("img");
-                img.alt = proj.title || "معاينة المشروع";
-                img.referrerPolicy = "no-referrer";
-                const onErr = () => {
-                    imgBox.innerHTML = "";
-                    const fb = document.createElement("div");
-                    fb.className = "sp-media-poster-fallback is-compact";
-                    fb.textContent = "المعاينة غير متوفرة حالياً";
-                    imgBox.appendChild(fb);
-                };
-                if (window.ImageServer && typeof window.ImageServer.attachSafeImage === "function") {
-                    window.ImageServer.attachSafeImage(img, meta.images[0].id || meta.images[0].src, onErr);
-                } else {
-                    img.onerror = onErr;
-                    img.src = meta.images[0].src;
-                }
-                imgBox.appendChild(img);
-                bodyEl.appendChild(imgBox);
-            }
-
-            if (meta.summaryText || meta.cleanText) {
-                const desc = document.createElement("div");
-                desc.className = "sp-detail-desc";
-                desc.setAttribute("dir", "auto");
-                desc.textContent = meta.summaryText || meta.cleanText;
-                bodyEl.appendChild(desc);
-            }
-
-            if (meta.tags && meta.tags.length) {
-                const tagsEl = document.createElement("div");
-                tagsEl.className = "sp-detail-tags";
-                tagsEl.textContent = meta.tags.map((t) => `#${t}`).join("  ·  ");
-                bodyEl.appendChild(tagsEl);
-            }
-
-            if (meta.techSpecs && meta.techSpecs.length) {
-                const specWrap = document.createElement("div");
-                specWrap.className = "sp-detail-specs";
-                const specTitle = document.createElement("div");
-                specTitle.className = "sp-detail-specs-title";
-                specTitle.textContent = "معلومات تقنية";
-                specWrap.appendChild(specTitle);
-                meta.techSpecs.forEach((line) => {
-                    const row = document.createElement("div");
-                    row.className = "sp-detail-spec-row";
-                    const colonIdx = line.indexOf(":");
-                    if (colonIdx > 0) {
-                        const k = document.createElement("span");
-                        k.className = "sp-spec-key";
-                        k.textContent = line.slice(0, colonIdx).trim();
-                        const v = document.createElement("span");
-                        v.className = "sp-spec-val";
-                        v.setAttribute("dir", "auto");
-                        v.textContent = line.slice(colonIdx + 1).trim();
-                        row.append(k, v);
-                    } else {
-                        row.textContent = line;
-                    }
-                    specWrap.appendChild(row);
+            if (window.ShareProjectUtils && typeof window.ShareProjectUtils.openProjectDetailDialog === "function") {
+                window.ShareProjectUtils.openProjectDetailDialog(proj, meta, {
+                    onSendToNotes: (p, m) => sendCloudProjectToNotes(p, m)
                 });
-                bodyEl.appendChild(specWrap);
             }
-
-            if (meta.link) {
-                const linkEl = document.createElement("a");
-                linkEl.href = meta.link;
-                linkEl.target = "_blank";
-                linkEl.rel = "noopener noreferrer";
-                linkEl.className = "sp-detail-link-btn";
-                linkEl.textContent = "فتح رابط المشروع";
-                bodyEl.appendChild(linkEl);
-            }
-
-            modal.classList.remove("hidden");
         }
 
         function renderShareDomainPills(projects) {
@@ -4403,7 +4212,10 @@ ${sciCtx}`;
                 return;
             }
 
-            filteredItems.forEach(({ proj, meta, likesCount, commentsCount }) => {
+            const spu = window.ShareProjectUtils;
+            if (!spu || typeof spu.buildProjectCardElement !== "function") return;
+
+            filteredItems.forEach(({ proj, meta, commentsCount }) => {
                 const localLikesMap = loadLocalProjectLikes();
                 const socialUtils = window.SocialActionsUtils;
                 const likeState = socialUtils && typeof socialUtils.computeProjectLikeState === "function"
@@ -4415,350 +4227,11 @@ ${sciCtx}`;
                 const userLiked = likeState.liked;
                 const displayLikesCount = likeState.count;
                 const isMyProject = (actor.uid && proj.authorUid === actor.uid) || proj.authorId === myActorKey || (actor.id && String(proj.authorStudentId || "").replace(/^#/, "") === String(actor.id).replace(/^#/, ""));
-
-                const card = document.createElement("article");
-                card.className = "sp-card project-feed-card sp-social-card";
-
-                // 1. Calm Top Row: Avatar, Title/Author/Date, and ••• Overflow Menu
-                const topRow = document.createElement("div");
-                topRow.className = "sp-card-top sp-social-top";
-
-                const authorWrap = document.createElement("div");
-                authorWrap.className = "sp-author-wrap";
-
-                const avatar = document.createElement("div");
-                avatar.className = "sp-author-avatar sp-social-avatar";
-                avatar.textContent = String(proj.authorName || "ط").trim().charAt(0).toUpperCase() || "ط";
-
-                const authorMeta = document.createElement("div");
-                authorMeta.className = "sp-author-meta";
-
-                const titleEl = document.createElement("h4");
-                titleEl.className = "sp-card-title sp-social-title";
-                titleEl.setAttribute("dir", "auto");
-                titleEl.textContent = proj.title || "مشروع بدون عنوان";
-
-                const authorSub = document.createElement("div");
-                authorSub.className = "sp-author-sub sp-social-meta";
-                const relTime = formatProjectRelativeTime(proj.createdAt);
-                const metaParts = [String(proj.authorName || "طالب").trim()];
-                if (relTime) metaParts.push(relTime);
-                authorSub.textContent = metaParts.join(" · ");
-
-                authorMeta.append(titleEl, authorSub);
-                authorWrap.append(avatar, authorMeta);
-
-                const menuWrap = document.createElement("div");
-                menuWrap.className = "sp-menu-wrap";
-
-                const moreBtn = document.createElement("button");
-                moreBtn.type = "button";
-                moreBtn.className = "sp-more-btn";
-                moreBtn.setAttribute("aria-label", "خيارات المشروع");
-                moreBtn.setAttribute("aria-haspopup", "menu");
-                moreBtn.setAttribute("aria-expanded", "false");
-                moreBtn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>`;
-
-                const menuPop = document.createElement("div");
-                menuPop.className = "sp-card-menu";
-                menuPop.setAttribute("role", "menu");
-                menuPop.setAttribute("dir", "rtl");
-
-                moreBtn.onclick = (ev) => {
-                    ev.stopPropagation();
-                    const willOpen = !menuPop.classList.contains("is-open");
-                    closeAllSpCardMenus();
-                    if (willOpen) {
-                        menuPop.classList.add("is-open");
-                        moreBtn.setAttribute("aria-expanded", "true");
-                    }
-                };
-
-                const addMenuItem = (label, onClick, isDanger) => {
-                    const btn = document.createElement("button");
-                    btn.type = "button";
-                    btn.className = "sp-menu-item" + (isDanger ? " is-danger" : "");
-                    btn.setAttribute("role", "menuitem");
-                    btn.textContent = label;
-                    btn.onclick = (ev) => {
-                        ev.stopPropagation();
-                        onClick(btn);
-                    };
-                    menuPop.appendChild(btn);
-                    return btn;
-                };
-
-                addMenuItem("إرسال إلى الملاحظات", () => {
-                    closeAllSpCardMenus();
-                    const videoNotePart = (meta.video && meta.video.src && !/^data:/i.test(meta.video.src))
-                        ? ("\nرابط الفيديو: " + meta.video.src)
-                        : "";
-                    const summary = `مشروع: ${proj.title || "بدون عنوان"} (${proj.domain || "عام"})\nبواسطة: ${proj.authorName || "طالب"}\n\n${meta.cleanText || ""}${videoNotePart}${meta.link ? "\nالرابط: " + meta.link : ""}`;
-                    if (typeof window.appendToActiveNote === "function") {
-                        window.appendToActiveNote(summary, "تم حفظ المشروع في دفتر ملاحظاتك");
-                    } else {
-                        const ed = document.getElementById("wordRichEditor");
-                        if (ed) {
-                            const pre = document.createElement("pre");
-                            pre.textContent = summary;
-                            ed.appendChild(pre);
-                            if (typeof updateCurrentNoteContent === "function") updateCurrentNoteContent();
-                            if (typeof showToast === "function") showToast("تم حفظ المشروع في ملاحظتك");
-                        }
-                    }
-                });
-
-                addMenuItem("عرض التفاصيل", () => openProjectDetailModal(proj, meta));
-
-                addMenuItem("نسخ الرابط", () => {
-                    closeAllSpCardMenus();
-                    const linkToCopy = meta.link || (window.location ? window.location.href : "") || `${proj.title || ""}`;
-                    if (typeof copyTextToClipboard === "function") {
-                        copyTextToClipboard(linkToCopy, "تم نسخ الرابط");
-                    } else if (navigator.clipboard && navigator.clipboard.writeText) {
-                        navigator.clipboard.writeText(linkToCopy).catch(() => {});
-                        if (typeof showToast === "function") showToast("تم نسخ الرابط");
-                    }
-                });
-
-                if (isMyProject) {
-                    let confirmTimer = null;
-                    addMenuItem("حذف", (btn) => {
-                        if (btn.dataset.confirm === "1") {
-                            clearTimeout(confirmTimer);
-                            closeAllSpCardMenus();
-                            rtdb.ref(`public/projects/${proj.id}`).remove().catch(() => {});
-                            return;
-                        }
-                        btn.dataset.confirm = "1";
-                        btn.textContent = "تأكيد الحذف؟";
-                        confirmTimer = setTimeout(() => {
-                            btn.dataset.confirm = "";
-                            btn.textContent = "حذف";
-                        }, 3000);
-                    }, true);
-                }
-
-                menuWrap.append(moreBtn, menuPop);
-                topRow.append(authorWrap, menuWrap);
-                card.appendChild(topRow);
-
-                // 2. Body: Short calm text, at most 1–2 subtle tags, soft rounded-xl media preview/poster
-                const displayText = meta.summaryText || "";
-                if (displayText) {
-                    const isLong = displayText.length > 220 || displayText.split("\n").length > 4;
-                    const isExpanded = expandedShareContentSet.has(proj.id);
-
-                    const contentEl = document.createElement("p");
-                    contentEl.className = "sp-social-text" + (isLong && !isExpanded ? " is-clamped" : "");
-                    contentEl.setAttribute("dir", "auto");
-                    contentEl.textContent = displayText;
-                    card.appendChild(contentEl);
-
-                    if (isLong) {
-                        const toggleMoreBtn = document.createElement("button");
-                        toggleMoreBtn.type = "button";
-                        toggleMoreBtn.className = "sp-expand-link";
-                        toggleMoreBtn.textContent = isExpanded ? "عرض أقل" : "عرض المزيد";
-                        toggleMoreBtn.onclick = () => {
-                            if (expandedShareContentSet.has(proj.id)) expandedShareContentSet.delete(proj.id);
-                            else expandedShareContentSet.add(proj.id);
-                            renderPublicProjectsFeed(latestPublicProjects);
-                        };
-                        card.appendChild(toggleMoreBtn);
-                    }
-                }
-
-                const subtleTags = [];
-                if (proj.domain && proj.domain !== "عام") subtleTags.push({ label: proj.domain, type: "domain" });
-                (meta.tags || []).forEach((t) => {
-                    if (subtleTags.length < 2) subtleTags.push({ label: `#${t}`, raw: t, type: "tag" });
-                });
-                if (subtleTags.length) {
-                    const tagsRow = document.createElement("div");
-                    tagsRow.className = "sp-social-tags";
-                    subtleTags.slice(0, 2).forEach((tObj, idx) => {
-                        if (idx > 0) {
-                            const sep = document.createElement("span");
-                            sep.className = "sp-tag-sep";
-                            sep.setAttribute("aria-hidden", "true");
-                            sep.textContent = "·";
-                            tagsRow.appendChild(sep);
-                        }
-                        const tBtn = document.createElement("button");
-                        tBtn.type = "button";
-                        tBtn.className = "sp-subtle-tag";
-                        tBtn.textContent = tObj.label;
-                        tBtn.onclick = () => {
-                            if (tObj.type === "domain") {
-                                shareFilterState.domain = shareFilterState.domain === tObj.label ? "all" : tObj.label;
-                            } else {
-                                const searchInp = document.getElementById("shareFilterSearch");
-                                shareFilterState.search = tObj.raw;
-                                if (searchInp) searchInp.value = tObj.raw;
-                            }
-                            renderPublicProjectsFeed(latestPublicProjects);
-                        };
-                        tagsRow.appendChild(tBtn);
-                    });
-                    card.appendChild(tagsRow);
-                }
-
-                if (meta.video && meta.video.src) {
-                    const videoWrap = document.createElement("div");
-                    videoWrap.className = "sp-media-rounded sp-video-soft-wrap";
-                    const videoEl = document.createElement("video");
-                    videoEl.className = "sp-video-player";
-                    videoEl.controls = true;
-                    videoEl.playsInline = true;
-                    videoEl.setAttribute("playsinline", "");
-                    videoEl.preload = "metadata";
-                    videoEl.setAttribute("aria-label", proj.title || "فيديو المشروع");
-                    const showVideoFallback = () => {
-                        videoWrap.classList.add("is-poster-fallback");
-                        const poster = document.createElement("button");
-                        poster.type = "button";
-                        poster.className = "sp-media-poster-fallback";
-                        poster.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><polygon points="10 9 15 12 10 15 10 9"/></svg><span class="sp-poster-title">معاينة الفيديو غير متوفرة حالياً</span><span class="sp-poster-sub">عرض التفاصيل</span>`;
-                        poster.onclick = () => openProjectDetailModal(proj, meta);
-                        videoWrap.replaceChildren(poster);
-                    };
-                    if (window.ImageServer && typeof window.ImageServer.attachSafeVideo === "function") {
-                        window.ImageServer.attachSafeVideo(
-                            videoEl,
-                            meta.video.id || meta.video.src,
-                            (meta.images[0] && meta.images[0].src) || "",
-                            showVideoFallback
-                        );
-                    } else {
-                        videoEl.addEventListener("error", showVideoFallback);
-                        videoEl.src = meta.video.src;
-                        if (meta.images[0] && meta.images[0].src) {
-                            videoEl.poster = meta.images[0].src;
-                        }
-                    }
-                    videoWrap.appendChild(videoEl);
-                    card.appendChild(videoWrap);
-                }
-
-                const showGalleryImages = meta.video ? meta.images.slice(1) : meta.images;
-                if (showGalleryImages.length) {
-                    const gallery = document.createElement("div");
-                    gallery.className = "sp-gallery " + (showGalleryImages.length === 1 ? "sp-gallery-single" : "sp-gallery-grid");
-                    showGalleryImages.forEach((imgObj, idx) => {
-                        const figure = document.createElement("div");
-                        figure.className = "sp-media-rounded sp-gallery-soft-item";
-                        const imgEl = document.createElement("img");
-                        imgEl.loading = "lazy";
-                        imgEl.referrerPolicy = "no-referrer";
-                        imgEl.alt = `${proj.title || "صورة مشروع"} (${idx + 1})`;
-                        const markBrokenImage = () => {
-                            const fallbackBox = document.createElement("div");
-                            fallbackBox.className = "sp-media-poster-fallback is-image-soft";
-                            fallbackBox.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5L5 20"/></svg><span class="sp-poster-title">الصورة غير متوفرة حالياً</span>`;
-                            figure.replaceChildren(fallbackBox);
-                        };
-                        imgEl.onclick = () => openProjectImageLightbox(imgObj.src, proj.title || "صورة المشروع");
-                        figure.appendChild(imgEl);
-                        if (window.ImageServer && typeof window.ImageServer.attachSafeImage === "function") {
-                            window.ImageServer.attachSafeImage(imgEl, imgObj.id || imgObj.src, markBrokenImage);
-                        } else {
-                            imgEl.onerror = markBrokenImage;
-                            imgEl.src = imgObj.src;
-                        }
-                        gallery.appendChild(figure);
-                    });
-                    card.appendChild(gallery);
-                }
-
-                // 3. Footer: Compact counts row + 3-button action bar (أعجبني / تعليق / مشاركة)
-                if (displayLikesCount > 0 || commentsCount > 0) {
-                    const countsRow = document.createElement("div");
-                    countsRow.className = "sp-counts-row";
-                    const bits = [];
-                    if (displayLikesCount > 0) bits.push(`${displayLikesCount} إعجاب`);
-                    if (commentsCount > 0) bits.push(`${commentsCount} تعليق`);
-                    countsRow.textContent = bits.join(" · ");
-                    card.appendChild(countsRow);
-                }
-
-                const actionsBar = document.createElement("div");
-                actionsBar.className = "sp-fb-actions fb-card-actions";
-                actionsBar.setAttribute("role", "group");
-                actionsBar.setAttribute("aria-label", "تفاعلات المشروع");
-
-                const likeBtn = document.createElement("button");
-                likeBtn.type = "button";
-                likeBtn.className = "fb-action-btn" + (userLiked ? " is-liked" : "");
-                likeBtn.setAttribute("aria-pressed", userLiked ? "true" : "false");
-                likeBtn.innerHTML = `<svg class="fb-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"/><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg><span>أعجبني</span>`;
-                likeBtn.onclick = async () => {
-                    const u = getActor();
-                    const authUid = u.uid || (typeof firebase !== "undefined" && firebase.auth && firebase.auth().currentUser ? firebase.auth().currentUser.uid : "");
-                    const nextLiked = !userLiked;
-                    saveLocalProjectLike(proj.id, nextLiked);
-                    if (!proj.reactions || typeof proj.reactions !== "object") proj.reactions = {};
-                    const key = authUid || u.id || myActorKey;
-                    if (nextLiked) {
-                        proj.reactions[key] = true;
-                    } else {
-                        delete proj.reactions[key];
-                        if (proj.reactions.likes && typeof proj.reactions.likes === "object") {
-                            delete proj.reactions.likes[key];
-                        }
-                    }
-                    renderPublicProjectsFeed(latestPublicProjects);
-
-                    if (authUid && !proj.__localFallback && typeof rtdb !== "undefined" && rtdb) {
-                        try {
-                            await rtdb.ref(`public/projects/${proj.id}/reactions/${authUid}`).set(nextLiked ? true : null);
-                        } catch (_) {}
-                    }
-                };
-
                 const commentsOpen = openShareCommentsSet.has(proj.id);
-                const commentsBtn = document.createElement("button");
-                commentsBtn.type = "button";
-                commentsBtn.className = "fb-action-btn" + (commentsOpen ? " is-active" : "");
-                commentsBtn.setAttribute("aria-expanded", commentsOpen ? "true" : "false");
-                commentsBtn.innerHTML = `<svg class="fb-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg><span>تعليق</span>`;
-                commentsBtn.onclick = () => {
-                    const willOpen = !openShareCommentsSet.has(proj.id);
-                    if (willOpen) openShareCommentsSet.add(proj.id);
-                    else openShareCommentsSet.delete(proj.id);
-                    renderPublicProjectsFeed(latestPublicProjects);
-                    if (willOpen) {
-                        setTimeout(() => {
-                            const inp = document.getElementById(`spCommentInput-${proj.id}`);
-                            if (inp) inp.focus();
-                        }, 30);
-                    }
-                };
 
-                const shareBtn = document.createElement("button");
-                shareBtn.type = "button";
-                shareBtn.className = "fb-action-btn";
-                shareBtn.innerHTML = `<svg class="fb-action-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg><span>مشاركة</span>`;
-                shareBtn.onclick = async () => {
-                    if (socialUtils && typeof socialUtils.buildProjectShareData === "function" && typeof socialUtils.shareCardContent === "function") {
-                        const payload = socialUtils.buildProjectShareData(proj, meta);
-                        await socialUtils.shareCardContent(payload);
-                    } else {
-                        const toCopy = `${proj.title || ""}\n\n${meta.cleanText || ""}`.trim();
-                        if (typeof copyTextToClipboard === "function") {
-                            copyTextToClipboard(toCopy, "تم نسخ الرابط");
-                        } else if (navigator.clipboard && navigator.clipboard.writeText) {
-                            await navigator.clipboard.writeText(toCopy).catch(() => {});
-                            if (typeof showToast === "function") showToast("تم نسخ الرابط");
-                        }
-                    }
-                };
-
-                actionsBar.append(likeBtn, commentsBtn, shareBtn);
-                card.appendChild(actionsBar);
-
+                let commentsBox = null;
                 if (commentsOpen) {
-                    const commentsBox = document.createElement("div");
+                    commentsBox = document.createElement("div");
                     commentsBox.className = "comments-drawer";
 
                     const commentsEntries = Object.entries(proj.comments || {})
@@ -4868,10 +4341,98 @@ ${sciCtx}`;
 
                     commentForm.append(cInput, cBtn);
                     commentsBox.appendChild(commentForm);
-                    card.appendChild(commentsBox);
                 }
 
-                feed.appendChild(card);
+                const card = spu.buildProjectCardElement(proj, meta, {
+                    likesCount: displayLikesCount,
+                    commentsCount,
+                    userLiked,
+                    commentsOpen,
+                    isExpanded: expandedShareContentSet.has(proj.id),
+                    canDelete: isMyProject,
+                    onSendToNotes: (p, m) => sendCloudProjectToNotes(p, m),
+                    onOpenDetails: (p, m) => openProjectDetailModal(p, m),
+                    onCopyLink: (p, m) => {
+                        const linkToCopy = m.link || (window.location ? window.location.href : "") || `${p.title || ""}`;
+                        if (typeof copyTextToClipboard === "function") {
+                            copyTextToClipboard(linkToCopy, "تم نسخ الرابط");
+                        } else if (navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(linkToCopy).catch(() => {});
+                            if (typeof showToast === "function") showToast("تم نسخ الرابط");
+                        }
+                    },
+                    onDelete: (p) => {
+                        rtdb.ref(`public/projects/${p.id}`).remove().catch(() => {});
+                    },
+                    onToggleExpand: (p) => {
+                        if (expandedShareContentSet.has(p.id)) expandedShareContentSet.delete(p.id);
+                        else expandedShareContentSet.add(p.id);
+                        renderPublicProjectsFeed(latestPublicProjects);
+                    },
+                    onTagClick: (tObj) => {
+                        if (tObj.type === "domain") {
+                            shareFilterState.domain = shareFilterState.domain === tObj.label ? "all" : tObj.label;
+                        } else {
+                            const searchInp = document.getElementById("shareFilterSearch");
+                            shareFilterState.search = tObj.raw;
+                            if (searchInp) searchInp.value = tObj.raw;
+                        }
+                        renderPublicProjectsFeed(latestPublicProjects);
+                    },
+                    onImageClick: (src, caption) => openProjectImageLightbox(src, caption),
+                    onToggleLike: async (p) => {
+                        const u = getActor();
+                        const authUid = u.uid || (typeof firebase !== "undefined" && firebase.auth && firebase.auth().currentUser ? firebase.auth().currentUser.uid : "");
+                        const nextLiked = !userLiked;
+                        saveLocalProjectLike(p.id, nextLiked);
+                        if (!p.reactions || typeof p.reactions !== "object") p.reactions = {};
+                        const key = authUid || u.id || myActorKey;
+                        if (nextLiked) {
+                            p.reactions[key] = true;
+                        } else {
+                            delete p.reactions[key];
+                            if (p.reactions.likes && typeof p.reactions.likes === "object") {
+                                delete p.reactions.likes[key];
+                            }
+                        }
+                        renderPublicProjectsFeed(latestPublicProjects);
+
+                        if (authUid && !p.__localFallback && typeof rtdb !== "undefined" && rtdb) {
+                            try {
+                                await rtdb.ref(`public/projects/${p.id}/reactions/${authUid}`).set(nextLiked ? true : null);
+                            } catch (_) {}
+                        }
+                    },
+                    onToggleComments: (p) => {
+                        const willOpen = !openShareCommentsSet.has(p.id);
+                        if (willOpen) openShareCommentsSet.add(p.id);
+                        else openShareCommentsSet.delete(p.id);
+                        renderPublicProjectsFeed(latestPublicProjects);
+                        if (willOpen) {
+                            setTimeout(() => {
+                                const inp = document.getElementById(`spCommentInput-${p.id}`);
+                                if (inp) inp.focus();
+                            }, 30);
+                        }
+                    },
+                    onShare: async (p, m) => {
+                        if (socialUtils && typeof socialUtils.buildProjectShareData === "function" && typeof socialUtils.shareCardContent === "function") {
+                            const payload = socialUtils.buildProjectShareData(p, m);
+                            await socialUtils.shareCardContent(payload);
+                        } else {
+                            const toCopy = `${p.title || ""}\n\n${m.cleanText || ""}`.trim();
+                            if (typeof copyTextToClipboard === "function") {
+                                copyTextToClipboard(toCopy, "تم نسخ الرابط");
+                            } else if (navigator.clipboard && navigator.clipboard.writeText) {
+                                await navigator.clipboard.writeText(toCopy).catch(() => {});
+                                if (typeof showToast === "function") showToast("تم نسخ الرابط");
+                            }
+                        }
+                    },
+                    commentsDrawer: commentsBox
+                });
+
+                if (card) feed.appendChild(card);
             });
         }
 
