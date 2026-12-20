@@ -581,23 +581,6 @@
     flex-shrink: 0;
 }
 
-.hub-sidebar-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    min-height: 44px;
-    margin-bottom: 12px;
-    background: var(--ds-accent, #2563eb);
-    color: #fff;
-    border: 1px solid transparent;
-    border-radius: 10px;
-    padding: 10px 12px;
-    font-size: 13px;
-    font-weight: 700;
-    cursor: pointer;
-}
-
 /* ==================== 4. Desktop Refinement (>= 768px): Single Top Utility Bar & 2x2 Card Grid ==================== */
 @media (min-width: 768px) {
     /* Avoid repeating sidebar group links above content when the desktop sidebar is open */

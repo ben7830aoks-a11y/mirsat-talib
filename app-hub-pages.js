@@ -513,16 +513,9 @@
         }
     }
 
-    function initHubButtonInSidebar() {
-        const sidebarHeader = document.querySelector('.sidebar-header');
-        if (!sidebarHeader || document.getElementById('sidebarHubBtn')) return;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.id = 'sidebarHubBtn';
-        btn.className = 'hub-sidebar-btn';
-        btn.innerHTML = '🏠 أقسام المنصة الرئيسية';
-        btn.onclick = () => window.openPlatformHub();
-        sidebarHeader.after(btn);
+    function removeLegacySidebarHubBtn() {
+        const legacy = document.getElementById('sidebarHubBtn');
+        if (legacy && legacy.parentNode) legacy.parentNode.removeChild(legacy);
     }
 
     window.openPlatformHub = function () {
@@ -565,7 +558,7 @@
     }
 
     function init() {
-        initHubButtonInSidebar();
+        removeLegacySidebarHubBtn();
         renderMainHubCards();
         window.addEventListener('ssp:notifications-updated', syncHubBellBadge);
 

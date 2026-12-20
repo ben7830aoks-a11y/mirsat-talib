@@ -126,3 +126,22 @@ test('horizontal open-tabs bar and secondary switcher strip are removed in code 
     assert.equal(activeWin.windows.find((w) => w.id === 'pdfTools').label, 'معالجات PDF');
     assert.equal(activeWin.windows.find((w) => w.id === 'pdfTools').active, true);
 });
+
+test('top horizontal section-switcher pill bar (أقسام المنصة الرئيسية / التعلم / الاجتماعي) is removed cleanly', () => {
+    const hubJs = fs.readFileSync(path.join(ROOT, 'app-hub-pages.js'), 'utf8');
+    const hubCss = fs.readFileSync(path.join(ROOT, 'app-hub-styles.css'), 'utf8');
+    const dsCss = fs.readFileSync(path.join(ROOT, 'design-system.css'), 'utf8');
+    const styles1 = fs.readFileSync(path.join(ROOT, 'styles_1.css'), 'utf8');
+    const themeCss = fs.readFileSync(path.join(ROOT, 'theme-layout.css'), 'utf8');
+
+    assert.equal(hubJs.includes('أقسام المنصة الرئيسية'), false);
+    assert.equal(hubJs.includes('initHubButtonInSidebar'), false);
+    assert.equal(hubJs.includes('removeLegacySidebarHubBtn'), true);
+    assert.equal(hubCss.includes('.hub-sidebar-btn'), false);
+    assert.equal(dsCss.includes('.hub-sidebar-btn'), false);
+
+    assert.match(themeCss, /\.sidebar\s*\{\s*display:\s*none;\s*\}/);
+    assert.match(dsCss, /@media \(max-width: 767px\)\s*\{\s*\.sidebar\s*\{\s*display:\s*none\s*!important;/);
+    assert.match(styles1, /@media \(max-width: 767px\)\s*\{\s*\.sidebar\s*\{\s*display:\s*none\s*!important;/);
+    assert.equal(styles1.includes('.sidebar .nav-group-btn { width: auto;'), false);
+});

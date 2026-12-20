@@ -120,20 +120,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 @media (max-width: 767px) {
-    body.sidebar-collapsed .sidebar {
-        display: none !important;
-    }
     .sidebar {
-        align-items: center !important;
-    }
-    .hub-sidebar-btn {
-        white-space: nowrap !important;
-        flex-shrink: 0 !important;
-        width: auto !important;
-        min-height: 36px !important;
-        padding: 7px 12px !important;
-        font-size: 12.5px !important;
-        margin: 0 !important;
+        display: none !important;
     }
 }
 
@@ -164,22 +152,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .nav-btn.active {
     background: var(--ds-accent);
     color: #ffffff;
-}
-
-.hub-sidebar-btn {
-    background: var(--ds-surface) !important;
-    color: var(--ds-text) !important;
-    border: 1px solid var(--ds-border) !important;
-    box-shadow: none !important;
-    font-weight: 600 !important;
-    min-height: 38px;
-}
-
-.hub-sidebar-btn:hover {
-    background: var(--ds-accent-soft) !important;
-    border-color: var(--ds-accent) !important;
-    color: var(--ds-accent) !important;
-    transform: none !important;
 }
 
 .main-area {

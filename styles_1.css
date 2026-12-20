@@ -2242,19 +2242,9 @@ body.in-messenger-view .main-area,
     color: #fff;
 }
 
-/* ==================== الهاتف: أقسام الشريط الجانبي تظهر كصف واحد قابل للتمرير ==================== */
+/* ==================== الهاتف: إخفاء الشريط الأفقي للأقسام بالكامل دون أي فراغ علوي ==================== */
 @media (max-width: 767px) {
-    .sidebar { flex-wrap: nowrap; overflow-x: auto; }
-    .sidebar .nav-group { display: flex; flex-direction: row; flex-wrap: nowrap; gap: 6px; width: auto; flex-shrink: 0; }
-    .sidebar .nav-group-items { display: none !important; }
-    .sidebar .nav-group-btn { width: auto; flex-shrink: 0; white-space: nowrap; padding: 9px 12px; gap: 6px; }
-    .sidebar .nav-group + .nav-group { margin-inline-start: 4px; }
-}
-
-/* ==================== الهاتف: رفع الجرس غير المدمج وإخفاء زر التثبيت الجانبي ==================== */
-@media (max-width: 767px) {
-    .sidebar { padding: 10px 12px; gap: 6px; }
-    body:has(#invBell:not(.inv-bell-docked)) .sidebar { padding-inline-start: 56px; }
+    .sidebar { display: none !important; }
     #sidebarInstallPwaBtn { display: none !important; }
     #invBell:not(.inv-bell-docked) { top: 10px !important; bottom: auto !important; right: 10px !important; left: auto !important; width: 38px !important; height: 38px !important; z-index: 1000 !important; }
     .inv-panel { max-height: 65vh; width: min(320px, calc(100vw - 20px)); z-index: 1001; }
