@@ -1572,13 +1572,16 @@
             }
             .pdf-note-body img, .pdf-graph-card img {
                 max-width: 100% !important;
+                max-height: 235px !important;
+                width: auto !important;
                 height: auto !important;
                 background: #ffffff !important;
                 display: block;
-                margin: 8px auto;
+                margin: 6px auto;
             }
             .pdf-graph-svg-wrap svg {
                 max-width: 100% !important;
+                max-height: 235px !important;
                 height: auto !important;
                 flex-shrink: 0;
                 background: #ffffff !important;
@@ -1588,7 +1591,12 @@
             .pdf-graph-svg-wrap.is-resized svg {
                 width: 100% !important;
                 max-width: 100% !important;
+                max-height: 245px !important;
                 height: auto !important;
+            }
+            .pdf-graph-stage, .pdf-graph-card, .pdf-graphs-section {
+                break-before: auto !important;
+                page-break-before: auto !important;
             }
             .pdf-graphs-section::after {
                 content: '';
@@ -1632,6 +1640,60 @@
         </style>`;
     }
 
+    function injectGraphsInlineInBodyHtml(bodyHtml, graphs) {
+        let html = String(bodyHtml || '');
+        const list = Array.isArray(graphs) ? graphs.filter(Boolean) : [];
+        if (!list.length) return { html, remainingHtml: '' };
+
+        const remaining = [];
+        for (const g of list) {
+            const gid = String(g.id || '');
+            // 1. Skip attachments already rendered inline inside the note DOM
+            if (gid && (html.includes(`data-graph-id="${gid}"`) || html.includes(`data-graph-id='${gid}'`))) {
+                continue;
+            }
+            const cardHtml = buildGraphCardHtmlForPdf(g);
+            if (!cardHtml) continue;
+
+            // 2. Replace explicit [[GRAPH:id]] token in exact DOM order
+            if (gid && html.includes(`[[GRAPH:${gid}]]`)) {
+                html = html.replace(`[[GRAPH:${gid}]]`, cardHtml);
+                continue;
+            }
+
+            // 3. Place inside owning exercise section (before next exercise heading) if exercise blocks exist
+            const exHeadingRe = /<(h[1-4]|p|div|section)\b[^>]*>\s*(?:<strong>)?\s*(?:التمرين|تمرين|السؤال|المسألة|الوضعية|الجزء|Exercise|Ex\.?)\s*(?:الأول|الاول|الثاني|الثالث|الرابع|الخامس|السادس|[\d\u0660-\u0669]+|[أبجدهـ]|[IVX]+)?[\s\S]*?<\/\1>/gi;
+            const matches = [];
+            let m;
+            while ((m = exHeadingRe.exec(html)) !== null) {
+                matches.push({ start: m.index, end: m.index + m[0].length, text: m[0].replace(/<[^>]+>/g, ' ') });
+            }
+            if (matches.length) {
+                const gLabel = `${g.title || ''} ${g.formula || ''} ${g.exerciseTitle || ''}`;
+                let targetIdx = -1;
+                const symMatch = gLabel.match(/\(\s*C\s*_?\s*([A-Za-z0-9])\s*\)|\b([fgh])\s*\(\s*x\s*\)/i);
+                const symChar = symMatch ? (symMatch[1] || symMatch[2] || '').toLowerCase() : '';
+                if (symChar) {
+                    targetIdx = matches.findIndex((ex, idx) => {
+                        const segEnd = idx + 1 < matches.length ? matches[idx + 1].start : html.length;
+                        const segText = html.slice(ex.start, segEnd).replace(/<[^>]+>/g, ' ');
+                        return new RegExp(`\\(\\s*C\\s*_?\\s*${symChar}\\s*\\)|\\b${symChar}\\s*\\(\\s*x\\s*\\)`, 'i').test(segText);
+                    });
+                }
+                if (targetIdx === -1) {
+                    targetIdx = Math.min(remaining.length, matches.length - 1);
+                }
+                const insertPos = targetIdx + 1 < matches.length ? matches[targetIdx + 1].start : html.length;
+                html = html.slice(0, insertPos) + cardHtml + html.slice(insertPos);
+                continue;
+            }
+
+            remaining.push(cardHtml);
+        }
+
+        return { html, remainingHtml: remaining.join('') };
+    }
+
     function buildPdfDocumentMarkup(notesInput, opts) {
         const options = opts || {};
         const list = (Array.isArray(notesInput) ? notesInput : [notesInput])
@@ -1653,9 +1715,8 @@
             );
             const isolatedBody = wrapMathBidiHtml(cleanedBody);
             const graphs = getGraphAttachments(note);
-            const graphsHtml = graphs.length
-                ? `<div class="pdf-graphs-section" style="margin-top:10px;">${graphs.map(buildGraphCardHtmlForPdf).join('')}</div>`
-                : '';
+            const injected = injectGraphsInlineInBodyHtml(isolatedBody, graphs);
+            const bodyWithGraphs = injected.html + (injected.remainingHtml || '');
             const pageBreakClass = (isMulti && idx > 0 && options.pageBreakBetweenNotes) ? ' pdf-page-break' : '';
 
             return `<article class="pdf-note-block${pageBreakClass}" dir="rtl">
@@ -1663,8 +1724,7 @@
                     <h2 class="pdf-note-title">${idx + 1}. ${escapeHtml(note.title || 'مستند بدون عنوان')}</h2>
                     <span class="pdf-note-tag">${escapeHtml(note.tag || '📌 عام')}</span>
                 </div>` : ''}
-                <div class="pdf-note-body" dir="rtl">${isolatedBody || (!graphs.length ? '<p style="color:#64748b;">(ملاحظة فارغة)</p>' : '')}</div>
-                ${graphsHtml}
+                <div class="pdf-note-body" dir="rtl">${bodyWithGraphs || (!graphs.length ? '<p style="color:#64748b;">(ملاحظة فارغة)</p>' : '')}</div>
             </article>`;
         }).join('');
 
