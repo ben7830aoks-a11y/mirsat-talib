@@ -30,6 +30,7 @@
     <link rel="stylesheet" href="theme-layout.css?v=2">
     <link rel="stylesheet" href="windows-core.css">
     <link rel="stylesheet" href="window-img2vid.css?v=2">
+    <link rel="stylesheet" href="window-calc-graph.css?v=1">
     <link rel="stylesheet" href="app-hub-styles.css?v=3">
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="styles_1.css?v=10">
@@ -272,160 +273,261 @@
                     <button class="subnav-btn" id="subBtnPdfTools" onclick="showSubTab('pdfTools', this)" role="tab" aria-selected="false" title="معالجات وملفات PDF">📄 معالجات PDF</button>
                 </div>
 
-                <!-- الآلة الحاسبة والرسوم البيانية -->
+                <!-- الآلة الحاسبة والرسوم البيانية (Workbench) -->
                 <div id="subtab-calcGraph" class="subtab-content">
-                    <div class="card" style="text-align: center;">
-                        <h3 id="calcCardTitle">🔢 الآلة الحاسبة العلمية والمتقدمة</h3>
-                        <div class="calc-container">
-                            <input type="text" id="calcScreen" readonly style="width:100%; padding:12px; font-size:20px; text-align:left; background:var(--card-bg); color:#0f172a; border:1px solid var(--border); border-radius:8px; margin-bottom:8px;">
-                            <button class="calc-btn" id="toggleAdvBtn" onclick="toggleAdvancedMenu()" style="width:100%; margin-bottom:8px; background:var(--card-bg); border-color:var(--accent); color:var(--accent); font-size:13px;">
-                                🔽 الرموز الرياضية والمتغيرات (π, e, x, y, √)
+                    <section id="calcWorkbench" class="calc-workbench" aria-label="الآلة الحاسبة والرسوم البيانية">
+                        <!-- Right Rail (RTL start): Tool / Input Rail (icon-only) -->
+                        <aside class="calc-rail calc-rail-tools" aria-label="أدوات الآلة العلمية">
+                            <button type="button" class="calc-rail-btn" id="calcToolFxBtn" data-calc-drawer="fx" aria-label="الرموز العلمية ووضع الزاوية" title="الرموز العلمية (DEG / RAD)" aria-expanded="false" aria-controls="calcDrawer">
+                                <span class="calc-rail-glyph is-italic" aria-hidden="true">fx</span>
                             </button>
-                            <div id="advancedPanel" class="advanced-panel hidden">
-                                <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:6px;">
-                                    <button class="calc-btn" onclick="calcPress('π')">π</button>
-                                    <button class="calc-btn" onclick="calcPress('e')">e</button>
-                                    <button class="calc-btn" onclick="calcPress('x')" style="color:var(--accent);">x</button>
-                                    <button class="calc-btn" onclick="calcPress('y')" style="color:var(--accent);">y</button>
-                                    <button class="calc-btn" onclick="calcPress('sqrt(')">√</button>
-                                    <button class="calc-btn" onclick="calcPress('^2')">x²</button>
-                                    <button class="calc-btn" onclick="calcPress('^')">x^y</button>
-                                    <button class="calc-btn" onclick="calcPress('abs(')">|x|</button>
-                                    <button class="calc-btn" onclick="calcPress('sin(')">sin</button>
-                                    <button class="calc-btn" onclick="calcPress('cos(')">cos</button>
-                                    <button class="calc-btn" onclick="calcPress('tan(')">tan</button>
-                                    <button class="calc-btn" onclick="calcPress('ln(')">ln</button>
-                                    <button class="calc-btn" onclick="calcPress('(')">(</button>
-                                    <button class="calc-btn" onclick="calcPress(')')">)</button>
-                                    <button class="calc-btn" onclick="calcPress(',')" style="background:var(--primary)">,</button>
-                                    <button class="calc-btn" onclick="calcPress('exp(')">exp</button>
+                            <button type="button" class="calc-rail-btn" id="calcToolGraphBtn" aria-label="رسم المنحنى البياني" title="رسم المنحنى البياني f(x)" aria-pressed="false" aria-controls="calcGraphView">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/></svg>
+                            </button>
+                            <button type="button" class="calc-rail-btn" id="calcToolHistoryBtn" data-calc-drawer="history" aria-label="سجل المعادلات السابقة" title="سجل المعادلات" aria-expanded="false" aria-controls="calcDrawer">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+                                <span id="calcHistoryBadge" class="calc-rail-badge hidden">0</span>
+                            </button>
+                            <button type="button" class="calc-rail-btn" id="calcToolGpaBtn" data-calc-drawer="gpa" aria-label="حاسبة المعدل الفصلي" title="حساب المعدل" aria-expanded="false" aria-controls="calcDrawer">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></svg>
+                            </button>
+                        </aside>
+
+                        <!-- Center Stage: Advanced Display + Keypad + Instant Graphing View -->
+                        <div class="calc-stage-column">
+                            <div class="calc-stage-header">
+                                <h3 id="calcCardTitle" class="calc-stage-title">الآلة والرسوم</h3>
+                                <button type="button" id="calcAngleIndicator" class="calc-mode-indicator" onclick="toggleCalcAngleMode()" aria-label="تبديل نظام الزاوية بين الدرجات والراديان" title="اضغط للتبديل بين DEG و RAD">RAD</button>
+                            </div>
+
+                            <!-- Advanced Equation Engine Display (LTR scroll + sticky result footer) -->
+                            <div class="calc-display-shell">
+                                <div id="calcMathPreview" class="calc-math-preview is-empty" dir="ltr" aria-live="polite"></div>
+                                <textarea id="calcScreen" class="calc-expr-input" dir="ltr" rows="2" inputmode="text" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="sin(x^2) + ln(abs(x) + 1) ..."></textarea>
+                                <div class="calc-result-footer" id="calcResultFooter">
+                                    <span class="calc-result-eq" aria-hidden="true">=</span>
+                                    <div id="calcResultValue" class="calc-result-value" dir="ltr" aria-live="polite">0</div>
                                 </div>
                             </div>
-                            <div class="calc-grid">
-                                <button class="calc-btn calc-btn-special" id="calcGpaBtn" onclick="toggleGpaMode()">🎓 حساب المعدل</button>
-                                <button class="calc-btn" onclick="calcClear()">C</button>
-                                <button class="calc-btn" onclick="calcBack()">⌫</button>
-                                <button class="calc-btn" onclick="calcPress('7')">7</button>
-                                <button class="calc-btn" onclick="calcPress('8')">8</button>
-                                <button class="calc-btn" onclick="calcPress('9')">9</button>
-                                <button class="calc-btn" onclick="calcPress('/')">/</button>
-                                <button class="calc-btn" onclick="calcPress('4')">4</button>
-                                <button class="calc-btn" onclick="calcPress('5')">5</button>
-                                <button class="calc-btn" onclick="calcPress('6')">6</button>
-                                <button class="calc-btn" onclick="calcPress('*')">*</button>
-                                <button class="calc-btn" onclick="calcPress('1')">1</button>
-                                <button class="calc-btn" onclick="calcPress('2')">2</button>
-                                <button class="calc-btn" onclick="calcPress('3')">3</button>
-                                <button class="calc-btn" onclick="calcPress('-')">-</button>
-                                <button class="calc-btn" onclick="calcPress('0')">0</button>
-                                <button class="calc-btn" onclick="calcPress('.')">.</button>
-                                <button class="calc-btn" onclick="calcEval()" style="background:#10b981;">=</button>
-                                <button class="calc-btn" onclick="calcPress('+')">+</button>
+
+                            <!-- Clean Compact Keypad -->
+                            <div class="calc-keypad" id="calcKeypad" role="group" aria-label="لوحة الأرقام والعمليات">
+                                <button type="button" class="calc-key is-util" onclick="calcPress('(')" aria-label="قوس فتح">(</button>
+                                <button type="button" class="calc-key is-util" onclick="calcPress(')')" aria-label="قوس إغلاق">)</button>
+                                <button type="button" class="calc-key is-util" onclick="calcPress('^')" aria-label="أس">xʸ</button>
+                                <button type="button" class="calc-key is-op" onclick="calcPress('/')" aria-label="قسمة">÷</button>
+
+                                <button type="button" class="calc-key" onclick="calcPress('7')">7</button>
+                                <button type="button" class="calc-key" onclick="calcPress('8')">8</button>
+                                <button type="button" class="calc-key" onclick="calcPress('9')">9</button>
+                                <button type="button" class="calc-key is-op" onclick="calcPress('*')" aria-label="ضرب">×</button>
+
+                                <button type="button" class="calc-key" onclick="calcPress('4')">4</button>
+                                <button type="button" class="calc-key" onclick="calcPress('5')">5</button>
+                                <button type="button" class="calc-key" onclick="calcPress('6')">6</button>
+                                <button type="button" class="calc-key is-op" onclick="calcPress('-')" aria-label="طرح">−</button>
+
+                                <button type="button" class="calc-key" onclick="calcPress('1')">1</button>
+                                <button type="button" class="calc-key" onclick="calcPress('2')">2</button>
+                                <button type="button" class="calc-key" onclick="calcPress('3')">3</button>
+                                <button type="button" class="calc-key is-op" onclick="calcPress('+')" aria-label="جمع">+</button>
+
+                                <button type="button" class="calc-key" onclick="calcPress('0')">0</button>
+                                <button type="button" class="calc-key" onclick="calcPress('.')" aria-label="فاصلة عشرية">.</button>
+                                <button type="button" class="calc-key is-util" onclick="calcPress('π')" aria-label="العدد باي">π</button>
+                                <button type="button" class="calc-key is-util" onclick="calcPress('sqrt(')" aria-label="جذر تربيعي">√</button>
                             </div>
-                            <div style="margin-top:10px; display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
-                                <button type="button" class="copy-mini-btn" style="flex:1;" onclick="copyCalcResult()">📋 نسخ الناتج</button>
-                                <button type="button" class="send-to-note-btn" style="flex:1;" onclick="sendCalcToNote()">📝 إرسال إلى ملاحظة</button>
+
+                            <!-- Inline Graphing View (toggled by 📈 icon, plots current expression directly) -->
+                            <div id="calcGraphView" class="calc-graph-view hidden" aria-label="رسم المنحنيات البيانية">
+                                <div class="calc-graph-toolbar">
+                                    <input type="text" id="funcInput" class="calc-func-input" value="x * x" placeholder="f(x)..." aria-label="الدالة f(x)" oninput="notifyWatcherActivity('graph'); if (typeof updateGraphFromControls === 'function') updateGraphFromControls();">
+                                    <button type="button" class="calc-graph-icon-btn is-primary" id="drawGraphBtn" onclick="drawGraph()" aria-label="رسم المنحنى" title="رسم المنحنى">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/></svg>
+                                    </button>
+                                    <button type="button" class="calc-graph-icon-btn" id="sendGraphToNoteBtn" onclick="sendFunctionToNote()" aria-label="إرسال منحنى إلى ملاحظة" title="إرسال منحنى إلى ملاحظة">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                                    </button>
+                                </div>
+                                <details class="calc-scale-details">
+                                    <summary><span>إعدادات المحاور والسلم</span><span aria-hidden="true">▾</span></summary>
+                                    <div class="graph-scale-controls" id="graphScaleControls" dir="rtl">
+                                        <div class="graph-scale-group">
+                                            <span class="graph-scale-group-title">محور الفواصل (X)</span>
+                                            <label class="graph-scale-field">
+                                                <span>التسمية</span>
+                                                <input type="text" id="xAxisLabelInput" value="الزمن" placeholder="مثال: الزمن" oninput="updateGraphFromControls()">
+                                            </label>
+                                            <label class="graph-scale-field is-short">
+                                                <span>الوحدة</span>
+                                                <input type="text" id="xAxisUnitInput" value="s" dir="ltr" placeholder="s" oninput="updateGraphFromControls()">
+                                            </label>
+                                            <label class="graph-scale-field is-scale">
+                                                <span>1 cm =</span>
+                                                <input type="text" id="xAxisPerCmInput" value="1" inputmode="decimal" dir="ltr" placeholder="1" oninput="updateGraphFromControls()">
+                                            </label>
+                                        </div>
+                                        <div class="graph-scale-group">
+                                            <span class="graph-scale-group-title">محور التراتيب (Y)</span>
+                                            <label class="graph-scale-field">
+                                                <span>التسمية</span>
+                                                <input type="text" id="yAxisLabelInput" value="السرعة" placeholder="مثال: السرعة" oninput="updateGraphFromControls()">
+                                            </label>
+                                            <label class="graph-scale-field is-short">
+                                                <span>الوحدة</span>
+                                                <input type="text" id="yAxisUnitInput" value="m/s" dir="ltr" placeholder="m/s" oninput="updateGraphFromControls()">
+                                            </label>
+                                            <label class="graph-scale-field is-scale">
+                                                <span>1 cm =</span>
+                                                <input type="text" id="yAxisPerCmInput" value="10" inputmode="decimal" dir="ltr" placeholder="10" oninput="updateGraphFromControls()">
+                                            </label>
+                                        </div>
+                                        <div class="graph-scale-group is-eval">
+                                            <span class="graph-scale-group-title">حساب نقطة (اختياري)</span>
+                                            <label class="graph-scale-field is-short">
+                                                <span>x =</span>
+                                                <input type="text" id="graphEvalXInput" value="" inputmode="decimal" dir="ltr" placeholder="مثال: 2" oninput="updateGraphFromControls()">
+                                            </label>
+                                            <span id="graphResultReadout" class="graph-result-readout" dir="rtl">—</span>
+                                        </div>
+                                        <div id="graphScaleLegendPreview" class="graph-scale-legend-bar" dir="rtl">السلم: محور الفواصل 1cm = 1s | محور التراتيب 1cm = 10m/s</div>
+                                    </div>
+                                </details>
+                                <div class="graph-canvas-wrap calc-graph-canvas-wrap">
+                                    <canvas id="mathChart"></canvas>
+                                </div>
                             </div>
                         </div>
 
-                        <div id="gpaPanel" class="hidden" style="margin-top:20px; text-align:right; background:var(--bg-dark); padding:15px; border-radius:12px; border:1px solid var(--border);">
-                            <div id="gpaLevelSelectView">
-                                <h4 style="color:var(--accent); margin-bottom:8px; text-align:center;">اختر الطور الدراسي للحساب</h4>
-                                <p style="font-size:12px; color:#64748b; margin-bottom:14px; text-align:center;">حدد مستواك الدراسي لفتح حاسبة معدلات مخصصة لمعاملات وطرق حساب موادك:</p>
-                                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px;">
-                                    <button type="button" class="btn" style="background:var(--card-bg); color:#0f172a; border:1px solid var(--border); padding:16px; border-radius:10px; display:flex; flex-direction:column; align-items:center; gap:8px; font-weight:700; cursor:pointer;" onclick="selectGpaLevel('middle')">
-                                        <span style="font-size:28px;">🏫</span>
-                                        <span>الطور المتوسط</span>
-                                        <span style="font-size:11px; color:#64748b; font-weight:normal;">التقويم + الفروض + الاختبار</span>
-                                    </button>
-                                    <button type="button" class="btn" style="background:var(--card-bg); color:#0f172a; border:1px solid var(--border); padding:16px; border-radius:10px; display:flex; flex-direction:column; align-items:center; gap:8px; font-weight:700; cursor:pointer;" onclick="selectGpaLevel('high')">
-                                        <span style="font-size:28px;">🏛️</span>
-                                        <span>الطور الثانوي</span>
-                                        <span style="font-size:11px; color:#64748b; font-weight:normal;">التقويم المستمر + الفروض + الاختبار</span>
-                                    </button>
-                                    <button type="button" class="btn" style="background:var(--card-bg); color:#0f172a; border:1px solid var(--border); padding:16px; border-radius:10px; display:flex; flex-direction:column; align-items:center; gap:8px; font-weight:700; cursor:pointer;" onclick="selectGpaLevel('university')">
-                                        <span style="font-size:28px;">🎓</span>
-                                        <span>الطور الجامعي (LMD)</span>
-                                        <span style="font-size:11px; color:#64748b; font-weight:normal;">أعمال موجهة TD/TP + امتحان</span>
-                                    </button>
+                        <!-- Left Rail (RTL end): Action Rail (icon-only) -->
+                        <aside class="calc-rail calc-rail-actions" aria-label="إجراءات الحساب">
+                            <button type="button" class="calc-rail-btn is-eval" id="calcActEvalBtn" onclick="calcEval()" aria-label="حساب النتيجة" title="حساب النتيجة (=)">
+                                <span class="calc-rail-glyph" aria-hidden="true">=</span>
+                            </button>
+                            <button type="button" class="calc-rail-btn" id="calcActBackBtn" onclick="calcBack()" aria-label="حذف آخر رمز" title="حذف (⌫)">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 6H9l-6 6 6 6h12a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1z"/><line x1="17" y1="9.5" x2="12" y2="14.5"/><line x1="12" y1="9.5" x2="17" y2="14.5"/></svg>
+                            </button>
+                            <button type="button" class="calc-rail-btn is-danger-outline" id="calcActClearBtn" onclick="calcClear()" aria-label="مسح المعادلة" title="مسح الكل (C)">
+                                <span class="calc-rail-glyph" aria-hidden="true">C</span>
+                            </button>
+                            <span class="calc-rail-divider" aria-hidden="true"></span>
+                            <button type="button" class="calc-rail-btn" id="calcActCopyBtn" onclick="calcCopyResult()" aria-label="نسخ الناتج" title="نسخ الناتج">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                            </button>
+                            <button type="button" class="calc-rail-btn" id="calcActNoteBtn" onclick="calcSendToNote()" aria-label="إرسال إلى دفتر الملاحظات" title="إرسال إلى ملاحظة">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                            </button>
+                        </aside>
+
+                        <!-- Mutually Exclusive Drawer / Popover / Bottom Sheet -->
+                        <div id="calcDrawerBackdrop" class="calc-drawer-backdrop" aria-hidden="true"></div>
+                        <div id="calcDrawer" class="calc-drawer hidden" role="dialog" aria-modal="false" aria-labelledby="calcDrawerTitle">
+                            <div class="calc-drawer-head">
+                                <h4 id="calcDrawerTitle" class="calc-drawer-title">الرموز العلمية</h4>
+                                <div class="calc-drawer-head-actions">
+                                    <button type="button" id="calcDrawerCloseBtn" class="calc-drawer-close" aria-label="إغلاق اللوحة" title="إغلاق">✕</button>
                                 </div>
                             </div>
+                            <div class="calc-drawer-body">
+                                <!-- Pane 1: Scientific Symbols & DEG/RAD Toggle -->
+                                <div class="calc-drawer-pane" data-calc-pane="fx">
+                                    <div class="calc-angle-toggle" role="group" aria-label="نظام قياس الزاوية">
+                                        <button type="button" class="calc-angle-btn" id="calcDegBtn" onclick="setCalcAngleMode('DEG')" aria-pressed="false">DEG</button>
+                                        <button type="button" class="calc-angle-btn is-active" id="calcRadBtn" onclick="setCalcAngleMode('RAD')" aria-pressed="true">RAD</button>
+                                    </div>
+                                    <div class="calc-sci-grid" role="group" aria-label="الدوال والرموز العلمية">
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress('sin(')">sin</button>
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress('cos(')">cos</button>
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress('tan(')">tan</button>
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress('ln(')">ln</button>
 
-                            <div id="gpaCalculatorView" class="hidden">
-                                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
-                                    <h4 id="gpaPanelTitle" style="color:var(--accent); margin:0;">حساب المعدل الفصلي</h4>
-                                    <button type="button" class="btn" style="background:transparent; border:1px solid var(--border); color:var(--accent); padding:6px 12px; font-size:12px; border-radius:8px; cursor:pointer;" onclick="changeGpaLevel()">🔄 تغيير الطور</button>
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress('asin(')">sin⁻¹</button>
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress('acos(')">cos⁻¹</button>
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress('atan(')">tan⁻¹</button>
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress('log(')">log</button>
+
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress('exp(')">exp</button>
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress('sqrt(')">√</button>
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress('^2')">x²</button>
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress('^')">xʸ</button>
+
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress('abs(')">|x|</button>
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress('π')">π</button>
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress('e')">e</button>
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress('!')">n!</button>
+
+                                        <button type="button" class="calc-sci-btn is-var" onclick="calcPress('x')">x</button>
+                                        <button type="button" class="calc-sci-btn is-var" onclick="calcPress('y')">y</button>
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress('(')">(</button>
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress(')')">)</button>
+
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress('%')">%</button>
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress('cbrt(')">∛</button>
+                                        <button type="button" class="calc-sci-btn" onclick="calcPress(',')">,</button>
+                                        <button type="button" class="calc-sci-btn" onclick="calcInsertAns()">Ans</button>
+                                    </div>
                                 </div>
 
-                                <div id="gpaFormContainer" style="background:var(--card-bg); padding:12px; border-radius:10px; border:1px solid var(--border); margin-bottom:12px;">
+                                <!-- Pane 2: Equation History -->
+                                <div class="calc-drawer-pane hidden" data-calc-pane="history">
+                                    <div class="calc-history-toolbar">
+                                        <span id="calcHistoryCount" class="calc-history-count">0 عمليات</span>
+                                        <button type="button" class="calc-history-clear-btn" onclick="clearCalcHistory()">مسح السجل</button>
+                                    </div>
+                                    <div id="calcHistoryList" class="calc-history-list" aria-live="polite">
+                                        <div class="calc-history-empty">لا توجد معادلات محفوظة بعد.</div>
+                                    </div>
                                 </div>
 
-                                <div id="gpaList" class="sensitive-content" style="max-height: 220px; overflow-y: auto; display:flex; flex-direction:column; gap:8px; margin-bottom:12px;"></div>
+                                <!-- Pane 3: GPA / Average Calculator -->
+                                <div class="calc-drawer-pane hidden" data-calc-pane="gpa">
+                                    <div id="gpaPanel">
+                                        <div id="gpaLevelSelectView">
+                                            <h4 style="color:var(--accent); margin-bottom:8px; text-align:center;">اختر الطور الدراسي للحساب</h4>
+                                            <p style="font-size:12px; color:#64748b; margin-bottom:12px; text-align:center;">حدد مستواك الدراسي لفتح حاسبة معدلات مخصصة لمعاملات وطرق حساب موادك:</p>
+                                            <div style="display:grid; grid-template-columns:1fr; gap:10px;">
+                                                <button type="button" class="btn" style="background:var(--card-bg); color:#0f172a; border:1px solid var(--border); padding:14px; border-radius:10px; display:flex; flex-direction:column; align-items:center; gap:6px; font-weight:700; cursor:pointer;" onclick="selectGpaLevel('middle')">
+                                                    <span style="font-size:24px;">🏫</span>
+                                                    <span>الطور المتوسط</span>
+                                                    <span style="font-size:11px; color:#64748b; font-weight:normal;">التقويم + الفروض + الاختبار</span>
+                                                </button>
+                                                <button type="button" class="btn" style="background:var(--card-bg); color:#0f172a; border:1px solid var(--border); padding:14px; border-radius:10px; display:flex; flex-direction:column; align-items:center; gap:6px; font-weight:700; cursor:pointer;" onclick="selectGpaLevel('high')">
+                                                    <span style="font-size:24px;">🏛️</span>
+                                                    <span>الطور الثانوي</span>
+                                                    <span style="font-size:11px; color:#64748b; font-weight:normal;">التقويم المستمر + الفروض + الاختبار</span>
+                                                </button>
+                                                <button type="button" class="btn" style="background:var(--card-bg); color:#0f172a; border:1px solid var(--border); padding:14px; border-radius:10px; display:flex; flex-direction:column; align-items:center; gap:6px; font-weight:700; cursor:pointer;" onclick="selectGpaLevel('university')">
+                                                    <span style="font-size:24px;">🎓</span>
+                                                    <span>الطور الجامعي (LMD)</span>
+                                                    <span style="font-size:11px; color:#64748b; font-weight:normal;">أعمال موجهة TD/TP + امتحان</span>
+                                                </button>
+                                            </div>
+                                        </div>
 
-                                <div style="background:rgba(16, 185, 129, 0.1); border:1px solid rgba(16, 185, 129, 0.3); border-radius:10px; padding:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-                                    <h4 id="gpaResult" class="sensitive-content" style="color:#0b815a; margin:0; font-size:16px; font-weight:800;">المعدل الفصلي: 0.00 / 20</h4>
-                                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                                        <button type="button" class="send-to-note-btn" onclick="sendGpaToNote()">📝 إرسال المعدل لملاحظة</button>
-                                        <button type="button" class="btn btn-danger" style="font-size:12px; padding:8px 12px;" onclick="clearGpaItems()">🗑️ مسح الكل</button>
+                                        <div id="gpaCalculatorView" class="hidden">
+                                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+                                                <h4 id="gpaPanelTitle" style="color:var(--accent); margin:0; font-size:13.5px;">حساب المعدل الفصلي</h4>
+                                                <button type="button" class="btn" style="background:transparent; border:1px solid var(--border); color:var(--accent); padding:5px 10px; font-size:11.5px; border-radius:8px; cursor:pointer;" onclick="changeGpaLevel()">🔄 تغيير الطور</button>
+                                            </div>
+
+                                            <div id="gpaFormContainer" style="background:var(--card-bg); padding:10px; border-radius:10px; border:1px solid var(--border); margin-bottom:10px;">
+                                            </div>
+
+                                            <div id="gpaList" class="sensitive-content" style="max-height: 220px; overflow-y: auto; display:flex; flex-direction:column; gap:8px; margin-bottom:10px;"></div>
+
+                                            <div style="background:rgba(16, 185, 129, 0.1); border:1px solid rgba(16, 185, 129, 0.3); border-radius:10px; padding:10px; display:flex; flex-direction:column; gap:8px;">
+                                                <h4 id="gpaResult" class="sensitive-content" style="color:#0b815a; margin:0; font-size:15px; font-weight:800;">المعدل الفصلي: 0.00 / 20</h4>
+                                                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                                                    <button type="button" class="send-to-note-btn" style="flex:1;" onclick="sendGpaToNote()">📝 إرسال للملاحظة</button>
+                                                    <button type="button" class="btn btn-danger" style="font-size:12px; padding:8px 12px;" onclick="clearGpaItems()">🗑️ مسح</button>
+                                                </div>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
                         </div>
-                    </div>
-
-                    <div class="card">
-                        <h3 id="graphCardTitle">📈 رسم المنحنيات الرياضية (دالة f(x))</h3>
-                        <p id="graphHintText" style="font-size: 13px; color: #64748b; margin-bottom: 12px;">أدخل دالة بدلالة x (مثال: `x * x` أو `sin(x)`):</p>
-                        <div class="row-flex graph-input-row">
-                            <input type="text" id="funcInput" value="x * x" placeholder="أدخل الدالة f(x)..." style="flex:1; min-width:0; padding:12px; background:var(--bg-dark); border:1px solid var(--border); color:#0f172a; border-radius:8px; font-size:15px; direction:ltr; text-align:left;" oninput="notifyWatcherActivity('graph'); if (typeof updateGraphFromControls === 'function') updateGraphFromControls();">
-                            <button class="btn" id="drawGraphBtn" onclick="drawGraph()" style="width:auto; background:var(--accent); color:#ffffff;">رسم المنحنى</button>
-                            <button type="button" id="sendGraphToNoteBtn" class="send-to-note-btn" onclick="sendFunctionToNote()">📝 إرسال منحنى إلى ملاحظة</button>
-                        </div>
-                        <div class="graph-scale-controls" id="graphScaleControls" dir="rtl">
-                            <div class="graph-scale-group">
-                                <span class="graph-scale-group-title">محور الفواصل (X)</span>
-                                <label class="graph-scale-field">
-                                    <span>التسمية</span>
-                                    <input type="text" id="xAxisLabelInput" value="الزمن" placeholder="مثال: الزمن" oninput="updateGraphFromControls()">
-                                </label>
-                                <label class="graph-scale-field is-short">
-                                    <span>الوحدة</span>
-                                    <input type="text" id="xAxisUnitInput" value="s" dir="ltr" placeholder="s" oninput="updateGraphFromControls()">
-                                </label>
-                                <label class="graph-scale-field is-scale">
-                                    <span>1 cm =</span>
-                                    <input type="text" id="xAxisPerCmInput" value="1" inputmode="decimal" dir="ltr" placeholder="1" oninput="updateGraphFromControls()">
-                                </label>
-                            </div>
-                            <div class="graph-scale-group">
-                                <span class="graph-scale-group-title">محور التراتيب (Y)</span>
-                                <label class="graph-scale-field">
-                                    <span>التسمية</span>
-                                    <input type="text" id="yAxisLabelInput" value="السرعة" placeholder="مثال: السرعة" oninput="updateGraphFromControls()">
-                                </label>
-                                <label class="graph-scale-field is-short">
-                                    <span>الوحدة</span>
-                                    <input type="text" id="yAxisUnitInput" value="m/s" dir="ltr" placeholder="m/s" oninput="updateGraphFromControls()">
-                                </label>
-                                <label class="graph-scale-field is-scale">
-                                    <span>1 cm =</span>
-                                    <input type="text" id="yAxisPerCmInput" value="10" inputmode="decimal" dir="ltr" placeholder="10" oninput="updateGraphFromControls()">
-                                </label>
-                            </div>
-                            <div class="graph-scale-group is-eval">
-                                <span class="graph-scale-group-title">حساب نقطة (اختياري)</span>
-                                <label class="graph-scale-field is-short">
-                                    <span>x =</span>
-                                    <input type="text" id="graphEvalXInput" value="" inputmode="decimal" dir="ltr" placeholder="مثال: 2" oninput="updateGraphFromControls()">
-                                </label>
-                                <span id="graphResultReadout" class="graph-result-readout" dir="rtl">—</span>
-                            </div>
-                            <div id="graphScaleLegendPreview" class="graph-scale-legend-bar" dir="rtl">السلم: محور الفواصل 1cm = 1s | محور التراتيب 1cm = 10m/s</div>
-                        </div>
-                        <div class="graph-canvas-wrap" style="background: var(--bg-dark); padding: 15px; border-radius: 12px; border: 1px solid var(--border); position: relative; height: 350px;">
-                            <canvas id="mathChart"></canvas>
-                        </div>
-                    </div>
+                    </section>
                 </div>
 
                 <!-- دفتر الملاحظات (محرر مستندات نظيف وذكي) -->
@@ -2871,7 +2973,8 @@
     <script src="sync-security.js"></script>
     <script src="ui-core.js"></script>
     <script src="note-graph-pdf-utils.js?v=9"></script>
-    <script src="win-calc-graph.js"></script>
+    <script src="calc-engine-utils.js?v=1"></script>
+    <script src="win-calc-graph.js?v=2"></script>
     <script src="note-editor-utils.js?v=9"></script>
     <script src="win-notes.js?v=9"></script>
     <script src="note-pdf.js"></script>

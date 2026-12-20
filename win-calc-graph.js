@@ -1,11 +1,320 @@
-        /* ==================== الآلة الحاسبة والرسوم البيانية ==================== */
-        function toggleAdvancedMenu() {
-            const p = document.getElementById('advancedPanel'), b = document.getElementById('toggleAdvBtn'); p.classList.toggle('hidden');
-            b.textContent = p.classList.contains('hidden') ? '🔽 الرموز الرياضية والمتغيرات (π, e, x, y, √)' : '🔼 إخفاء الرموز المتقدمة';
+        /* ==================== الآلة الحاسبة والرسوم البيانية (Workbench) ==================== */
+        const CALC_HISTORY_KEY = 'mirsatCalcHistoryV1';
+        const CALC_ANGLE_KEY = 'mirsatCalcAngleModeV1';
+        let calcAngleMode = (function () {
+            try { return localStorage.getItem(CALC_ANGLE_KEY) === 'DEG' ? 'DEG' : 'RAD'; } catch (_) { return 'RAD'; }
+        })();
+        let calcHistory = (function () {
+            try {
+                const parsed = JSON.parse(localStorage.getItem(CALC_HISTORY_KEY) || '[]');
+                return Array.isArray(parsed) ? parsed : [];
+            } catch (_) { return []; }
+        })();
+        let calcLastAns = '';
+        let calcLastEvaluatedResult = '';
+        let calcActiveDrawerKey = null;
+        let calcGraphVisible = false;
+
+        const CALC_DRAWER_TITLES = {
+            fx: 'الرموز العلمية',
+            history: 'سجل المعادلات',
+            gpa: 'حساب المعدل الفصلي'
+        };
+
+        function getCalcEngine() {
+            return window.CalcEngineUtils || null;
         }
-        function calcPress(val) { const s = document.getElementById('calcScreen'); s.value = (s.value || '') + val; notifyWatcherActivity('calc'); }
-        function calcClear() { document.getElementById('calcScreen').value = ''; }
-        function calcBack() { const s = document.getElementById('calcScreen'); s.value = s.value.slice(0, -1); }
+
+        function saveCalcHistory() {
+            try { localStorage.setItem(CALC_HISTORY_KEY, JSON.stringify(calcHistory.slice(0, 40))); } catch (_) {}
+        }
+
+        function syncCalcAngleUi() {
+            const degBtn = document.getElementById('calcDegBtn');
+            const radBtn = document.getElementById('calcRadBtn');
+            const ind = document.getElementById('calcAngleIndicator');
+            const isDeg = calcAngleMode === 'DEG';
+            if (degBtn) {
+                degBtn.classList.toggle('is-active', isDeg);
+                degBtn.setAttribute('aria-pressed', isDeg ? 'true' : 'false');
+            }
+            if (radBtn) {
+                radBtn.classList.toggle('is-active', !isDeg);
+                radBtn.setAttribute('aria-pressed', !isDeg ? 'true' : 'false');
+            }
+            if (ind) {
+                ind.textContent = calcAngleMode;
+                ind.setAttribute('title', isDeg ? 'النظام الحالي: درجات (DEG) — اضغط للتبديل إلى RAD' : 'النظام الحالي: راديان (RAD) — اضغط للتبديل إلى DEG');
+            }
+        }
+
+        function setCalcAngleMode(mode) {
+            calcAngleMode = String(mode || '').toUpperCase() === 'DEG' ? 'DEG' : 'RAD';
+            try { localStorage.setItem(CALC_ANGLE_KEY, calcAngleMode); } catch (_) {}
+            syncCalcAngleUi();
+            updateCalcDisplayState(false);
+            if (calcGraphVisible && typeof drawGraph === 'function') {
+                drawGraph({ instant: true, silent: true });
+            }
+        }
+
+        function toggleCalcAngleMode() {
+            setCalcAngleMode(calcAngleMode === 'DEG' ? 'RAD' : 'DEG');
+        }
+
+        function closeCalcDrawer() {
+            calcActiveDrawerKey = null;
+            const drawer = document.getElementById('calcDrawer');
+            const backdrop = document.getElementById('calcDrawerBackdrop');
+            if (drawer) drawer.classList.add('hidden');
+            if (backdrop) {
+                backdrop.classList.remove('is-open');
+                backdrop.setAttribute('aria-hidden', 'true');
+            }
+            document.querySelectorAll('#subtab-calcGraph .calc-rail-btn[data-calc-drawer]').forEach((btn) => {
+                btn.classList.remove('is-active');
+                btn.setAttribute('aria-expanded', 'false');
+            });
+        }
+
+        function openCalcDrawer(paneKey) {
+            if (!paneKey) return;
+            const drawer = document.getElementById('calcDrawer');
+            const backdrop = document.getElementById('calcDrawerBackdrop');
+            const titleEl = document.getElementById('calcDrawerTitle');
+            if (!drawer) return;
+
+            if (calcActiveDrawerKey === paneKey) {
+                closeCalcDrawer();
+                return;
+            }
+            calcActiveDrawerKey = paneKey;
+            drawer.classList.remove('hidden');
+            if (backdrop) {
+                backdrop.classList.add('is-open');
+                backdrop.setAttribute('aria-hidden', 'false');
+            }
+            if (titleEl && CALC_DRAWER_TITLES[paneKey]) {
+                titleEl.textContent = CALC_DRAWER_TITLES[paneKey];
+            }
+            drawer.querySelectorAll('.calc-drawer-pane[data-calc-pane]').forEach((pane) => {
+                pane.classList.toggle('hidden', pane.dataset.calcPane !== paneKey);
+            });
+            document.querySelectorAll('#subtab-calcGraph .calc-rail-btn[data-calc-drawer]').forEach((btn) => {
+                const active = btn.dataset.calcDrawer === paneKey;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-expanded', active ? 'true' : 'false');
+            });
+            if (paneKey === 'history') renderCalcHistory();
+            if (paneKey === 'gpa') renderGpaPanelState();
+            if (paneKey === 'fx') syncCalcAngleUi();
+        }
+
+        function toggleAdvancedMenu() {
+            openCalcDrawer('fx');
+        }
+
+        function toggleCalcGraphView(forceState) {
+            const view = document.getElementById('calcGraphView');
+            const btn = document.getElementById('calcToolGraphBtn');
+            if (!view) return;
+            const nextState = typeof forceState === 'boolean' ? forceState : !calcGraphVisible;
+            calcGraphVisible = nextState;
+            closeCalcDrawer();
+            view.classList.toggle('hidden', !nextState);
+            if (btn) {
+                btn.classList.toggle('is-active', nextState);
+                btn.setAttribute('aria-pressed', nextState ? 'true' : 'false');
+            }
+            if (nextState) {
+                plotCurrentExpressionInGraph();
+                setTimeout(() => {
+                    if (typeof mathChartInstance !== 'undefined' && mathChartInstance) {
+                        try { mathChartInstance.resize(); } catch (_) {}
+                    }
+                }, 60);
+            }
+        }
+
+        function plotCurrentExpressionInGraph() {
+            const screen = document.getElementById('calcScreen');
+            const funcInput = document.getElementById('funcInput');
+            if (!funcInput) return;
+            const expr = (screen && screen.value || '').trim();
+            if (expr) {
+                const eng = getCalcEngine();
+                const looksLikeFormula = /[a-zA-Zπ√^*/+\-]/.test(expr);
+                if (looksLikeFormula) {
+                    const normalized = eng ? eng.normalizeExpression(expr) : expr;
+                    // Plot directly without requiring retyping
+                    if (eng && eng.compileFunction(normalized, calcAngleMode)) {
+                        funcInput.value = expr;
+                    }
+                }
+            }
+            if (typeof notifyWatcherActivity === 'function') notifyWatcherActivity('graph');
+            drawGraph({ instant: true, silent: true });
+        }
+
+        function updateCalcMathPreview(raw) {
+            const previewEl = document.getElementById('calcMathPreview');
+            if (!previewEl) return;
+            const trimmed = String(raw || '').trim();
+            if (!trimmed) {
+                previewEl.innerHTML = '';
+                previewEl.classList.add('is-empty');
+                return;
+            }
+            previewEl.classList.remove('is-empty');
+            const eng = getCalcEngine();
+            if (window.katex && typeof window.katex.render === 'function' && eng && typeof eng.expressionToLatex === 'function') {
+                const tex = eng.expressionToLatex(trimmed);
+                if (tex) {
+                    try {
+                        window.katex.render(tex, previewEl, { throwOnError: false, displayMode: false });
+                        return;
+                    } catch (_) {}
+                }
+            }
+            if (eng && typeof eng.formatMathHtml === 'function') {
+                previewEl.innerHTML = eng.formatMathHtml(trimmed);
+            } else {
+                previewEl.textContent = trimmed;
+            }
+        }
+
+        function setCalcResultFooter(text, mode) {
+            const el = document.getElementById('calcResultValue');
+            if (!el) return;
+            el.textContent = text;
+            el.classList.remove('is-preview', 'is-error', 'is-symbolic');
+            if (mode === 'preview') el.classList.add('is-preview');
+            else if (mode === 'error') el.classList.add('is-error');
+            else if (mode === 'symbolic') el.classList.add('is-symbolic');
+        }
+
+        function updateCalcDisplayState(isExplicitEval) {
+            const s = document.getElementById('calcScreen');
+            if (!s) return;
+            const raw = s.value || '';
+            updateCalcMathPreview(raw);
+
+            // Auto-adjust textarea height smoothly within max-height
+            s.style.height = 'auto';
+            const nextH = Math.min(150, Math.max(58, s.scrollHeight));
+            s.style.height = nextH + 'px';
+
+            if (!raw.trim()) {
+                calcLastEvaluatedResult = '';
+                setCalcResultFooter('0', 'final');
+                return;
+            }
+
+            const eng = getCalcEngine();
+            if (!eng) return;
+
+            const vars = {};
+            if (calcLastAns && Number.isFinite(Number(calcLastAns))) {
+                vars.ans = Number(calcLastAns);
+            }
+            const res = eng.evaluateExpression(raw, { angleMode: calcAngleMode, vars });
+            if (res.ok) {
+                calcLastEvaluatedResult = res.formatted;
+                setCalcResultFooter(res.formatted, isExplicitEval ? 'final' : 'preview');
+                if (isExplicitEval) {
+                    calcLastAns = res.formatted;
+                    calcHistory = eng.addHistoryEntry(calcHistory, {
+                        expression: raw.trim(),
+                        result: res.formatted,
+                        angleMode: calcAngleMode
+                    });
+                    saveCalcHistory();
+                    syncCalcHistoryBadge();
+                    if (calcActiveDrawerKey === 'history') renderCalcHistory();
+                }
+            } else if (res.isSymbolic) {
+                calcLastEvaluatedResult = '';
+                setCalcResultFooter(res.error, 'symbolic');
+                if (isExplicitEval) {
+                    toggleCalcGraphView(true);
+                }
+            } else if (isExplicitEval) {
+                calcLastEvaluatedResult = '';
+                setCalcResultFooter(res.error || 'خطأ رياضي', 'error');
+            } else {
+                // Keep quiet live feedback while user is still typing
+                setCalcResultFooter('…', 'preview');
+            }
+        }
+
+        function calcPress(val) {
+            const s = document.getElementById('calcScreen');
+            if (!s) return;
+            const start = typeof s.selectionStart === 'number' ? s.selectionStart : s.value.length;
+            const end = typeof s.selectionEnd === 'number' ? s.selectionEnd : s.value.length;
+            const selected = s.value.slice(start, end);
+            let insertStr = String(val);
+
+            // Wrap selected text inside function call e.g. sin(selected)
+            if (selected && insertStr.endsWith('(')) {
+                insertStr = insertStr + selected + ')';
+                s.value = s.value.slice(0, start) + insertStr + s.value.slice(end);
+                const caret = start + insertStr.length;
+                try { s.setSelectionRange(caret, caret); } catch (_) {}
+            } else {
+                s.value = s.value.slice(0, start) + insertStr + s.value.slice(end);
+                const caret = start + insertStr.length;
+                try { s.setSelectionRange(caret, caret); } catch (_) {}
+            }
+
+            // Keep horizontal scroll following insertion near end
+            if (caretNearEnd(s)) {
+                s.scrollLeft = s.scrollWidth;
+                s.scrollTop = s.scrollHeight;
+            }
+            updateCalcDisplayState(false);
+            if (typeof notifyWatcherActivity === 'function') notifyWatcherActivity('calc');
+        }
+
+        function caretNearEnd(el) {
+            return (typeof el.selectionEnd !== 'number') || (el.selectionEnd >= el.value.length - 1);
+        }
+
+        function calcInsertAns() {
+            if (!calcLastAns) {
+                if (typeof showToast === 'function') showToast('لا توجد نتيجة سابقة (Ans)', true);
+                return;
+            }
+            calcPress(calcLastAns);
+        }
+
+        function calcClear() {
+            const s = document.getElementById('calcScreen');
+            if (s) s.value = '';
+            calcLastEvaluatedResult = '';
+            updateCalcDisplayState(false);
+        }
+
+        function calcBack() {
+            const s = document.getElementById('calcScreen');
+            if (!s || !s.value) return;
+            const start = typeof s.selectionStart === 'number' ? s.selectionStart : s.value.length;
+            const end = typeof s.selectionEnd === 'number' ? s.selectionEnd : s.value.length;
+            if (start !== end) {
+                s.value = s.value.slice(0, start) + s.value.slice(end);
+                try { s.setSelectionRange(start, start); } catch (_) {}
+            } else if (start > 0) {
+                // Smart backspace for multi-letter function names like 'sin('
+                const before = s.value.slice(0, start);
+                const fnMatch = before.match(/(asin|acos|atan|sinh|cosh|tanh|sqrt|cbrt|log2|sin|cos|tan|log|exp|abs|ln)\($/i);
+                const cutLen = fnMatch ? fnMatch[0].length : 1;
+                s.value = before.slice(0, start - cutLen) + s.value.slice(end);
+                const nextPos = start - cutLen;
+                try { s.setSelectionRange(nextPos, nextPos); } catch (_) {}
+            }
+            updateCalcDisplayState(false);
+        }
+
         function parseLocaleDecimal(raw) {
             if (window.Img2VidUtils && typeof window.Img2VidUtils.parseLocaleNumber === 'function') {
                 return window.Img2VidUtils.parseLocaleNumber(raw, NaN);
@@ -19,27 +328,126 @@
             const n = Number(s);
             return Number.isFinite(n) ? n : NaN;
         }
+
         function normalizeMathInputString(raw) {
+            const eng = getCalcEngine();
+            if (eng && typeof eng.normalizeExpression === 'function') {
+                return eng.normalizeExpression(raw);
+            }
             return String(raw || '')
                 .replace(/[\u0660-\u0669]/g, ch => String(ch.charCodeAt(0) - 0x0660))
                 .replace(/[\u06F0-\u06F9]/g, ch => String(ch.charCodeAt(0) - 0x06F0))
                 .replace(/[\u2212\u2013]/g, '-')
                 .replace(/[\u066B\u060C,]/g, '.');
         }
+
         function calcEval() {
-            const s = document.getElementById('calcScreen'); let expr = normalizeMathInputString(s.value); if (!expr.trim()) return;
-            expr = expr.replace(/π/g, 'Math.PI').replace(/\be\b/g, 'Math.E').replace(/\^2/g, '**2').replace(/\^/g, '**').replace(/sqrt\(/g, 'Math.sqrt(').replace(/abs\(/g, 'Math.abs(').replace(/sin\(/g, 'Math.sin(').replace(/cos\(/g, 'Math.cos(').replace(/tan\(/g, 'Math.tan(').replace(/ln\(/g, 'Math.log(').replace(/exp\(/g, 'Math.exp(');
-            try { const res = Function('"use strict";return (' + expr + ')')(); s.value = (typeof res === 'number' && !Number.isInteger(res)) ? parseFloat(res.toFixed(6)) : res; }
-            catch (err) { s.value = 'خطأ رياضي'; }
+            const s = document.getElementById('calcScreen');
+            if (!s || !s.value.trim()) return;
+            updateCalcDisplayState(true);
+            if (typeof notifyWatcherActivity === 'function') notifyWatcherActivity('calc');
         }
+
+        function calcCopyResult() {
+            const s = document.getElementById('calcScreen');
+            const toCopy = calcLastEvaluatedResult || (s ? s.value.trim() : '');
+            if (typeof copyTextToClipboard === 'function') {
+                copyTextToClipboard(toCopy, 'تم نسخ نتيجة الآلة الحاسبة 📋');
+            }
+        }
+
+        function calcSendToNote() {
+            const s = document.getElementById('calcScreen');
+            const expr = s ? s.value.trim() : '';
+            if (!expr && !calcLastEvaluatedResult) {
+                if (typeof showToast === 'function') showToast('لا توجد نتيجة لإرسالها', true);
+                return;
+            }
+            const line = calcLastEvaluatedResult
+                ? `🔢 ${expr} = ${calcLastEvaluatedResult} (${calcAngleMode})`
+                : `🔢 ${expr}`;
+            if (typeof appendToActiveNote === 'function') {
+                appendToActiveNote(line, 'تم إرسال النتيجة إلى ملاحظتك 📝');
+            }
+        }
+
+        function syncCalcHistoryBadge() {
+            const badge = document.getElementById('calcHistoryBadge');
+            const countEl = document.getElementById('calcHistoryCount');
+            const len = calcHistory.length;
+            if (badge) {
+                badge.textContent = len > 99 ? '99+' : String(len);
+                badge.classList.toggle('hidden', len === 0);
+            }
+            if (countEl) {
+                countEl.textContent = `${len} ${len === 1 ? 'عملية' : 'عمليات'}`;
+            }
+        }
+
+        function renderCalcHistory() {
+            syncCalcHistoryBadge();
+            const listEl = document.getElementById('calcHistoryList');
+            if (!listEl) return;
+            if (!calcHistory.length) {
+                listEl.innerHTML = '<div class="calc-history-empty">لا توجد معادلات محفوظة بعد.</div>';
+                return;
+            }
+            const eng = getCalcEngine();
+            const esc = (v) => eng ? eng.escapeHtml(v) : String(v || '').replace(/[&<>"']/g, '');
+            listEl.innerHTML = '';
+            calcHistory.forEach((item, idx) => {
+                const row = document.createElement('div');
+                row.className = 'calc-history-item';
+                const reuseBtn = document.createElement('button');
+                reuseBtn.type = 'button';
+                reuseBtn.className = 'calc-history-reuse';
+                reuseBtn.title = 'إعادة استخدام هذه المعادلة';
+                reuseBtn.innerHTML = `
+                    <span class="calc-history-expr">${esc(item.expression)}</span>
+                    <span class="calc-history-meta">
+                        <span class="calc-history-res">= ${esc(item.result)}</span>
+                        <span class="calc-history-mode">${esc(item.angleMode || 'RAD')}</span>
+                    </span>
+                `;
+                reuseBtn.addEventListener('click', () => {
+                    const s = document.getElementById('calcScreen');
+                    if (!s) return;
+                    if (item.angleMode) setCalcAngleMode(item.angleMode);
+                    s.value = item.expression;
+                    closeCalcDrawer();
+                    updateCalcDisplayState(false);
+                    try { s.focus(); } catch (_) {}
+                });
+
+                const delBtn = document.createElement('button');
+                delBtn.type = 'button';
+                delBtn.className = 'calc-history-del';
+                delBtn.setAttribute('aria-label', 'حذف من السجل');
+                delBtn.title = 'حذف';
+                delBtn.textContent = '✕';
+                delBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    calcHistory.splice(idx, 1);
+                    saveCalcHistory();
+                    renderCalcHistory();
+                });
+
+                row.append(reuseBtn, delBtn);
+                listEl.appendChild(row);
+            });
+        }
+
+        function clearCalcHistory() {
+            calcHistory = [];
+            saveCalcHistory();
+            renderCalcHistory();
+            if (typeof showToast === 'function') showToast('تم مسح سجل المعادلات');
+        }
+
         let currentGpaLevel = localStorage.getItem('smartStudentGpaLevel') || '';
 
         function toggleGpaMode() {
-            const panel = document.getElementById('gpaPanel');
-            panel.classList.toggle('hidden');
-            if (!panel.classList.contains('hidden')) {
-                renderGpaPanelState();
-            }
+            openCalcDrawer('gpa');
         }
 
         function selectGpaLevel(level) {
@@ -330,25 +738,16 @@
         let graphControlsTimer = null;
 
         function compileMathExpression(rawExpr) {
-            const normalized = normalizeMathInputString(String(rawExpr || '').trim());
-            if (!normalized) return null;
-            const safeExpr = normalized
-                .replace(/\^/g, '**')
-                .replace(/π/g, 'Math.PI')
-                .replace(/\be\b/g, 'Math.E')
-                .replace(/sin\(/g, 'Math.sin(')
-                .replace(/cos\(/g, 'Math.cos(')
-                .replace(/tan\(/g, 'Math.tan(')
-                .replace(/sqrt\(/g, 'Math.sqrt(')
-                .replace(/abs\(/g, 'Math.abs(')
-                .replace(/ln\(/g, 'Math.log(')
-                .replace(/exp\(/g, 'Math.exp(');
-            try {
-                const fn = Function('x', '"use strict";return (' + safeExpr + ')');
-                return { normalized, fn };
-            } catch (_) {
-                return null;
+            const eng = getCalcEngine();
+            if (eng && typeof eng.compileFunction === 'function') {
+                const compiled = eng.compileFunction(rawExpr, calcAngleMode);
+                if (!compiled) return null;
+                return {
+                    normalized: compiled.normalized,
+                    fn: (xVal) => compiled.evaluate(xVal)
+                };
             }
+            return null;
         }
 
         function evaluateFunctionExpression(rawExpr, xVal) {
@@ -578,11 +977,13 @@
             }
             if (btn && btn.dataset.busy === '1') return;
 
-            const prevLabel = btn ? btn.textContent : '';
+            const prevHtml = btn ? btn.innerHTML : '';
+            const prevTitle = btn ? (btn.getAttribute('title') || 'إرسال منحنى إلى ملاحظة') : '';
             if (btn) {
                 btn.dataset.busy = '1';
                 btn.disabled = true;
-                btn.textContent = '⏳ جاري تجهيز المنحنى...';
+                btn.setAttribute('title', 'جاري تجهيز المنحنى...');
+                btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke-dasharray="28 18"/></svg>';
             }
 
             const utils = window.NoteGraphPdfUtils;
@@ -697,9 +1098,81 @@
                 if (btn) {
                     btn.dataset.busy = '0';
                     btn.disabled = false;
-                    btn.textContent = prevLabel || '📝 إرسال منحنى إلى ملاحظة';
+                    btn.innerHTML = prevHtml || '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>';
+                    btn.setAttribute('title', prevTitle || 'إرسال منحنى إلى ملاحظة');
                 }
             }
         }
         window.captureAndSendGraphToNote = captureAndSendGraphToNote;
+        window.openCalcDrawer = openCalcDrawer;
+        window.closeCalcDrawer = closeCalcDrawer;
+        window.toggleCalcGraphView = toggleCalcGraphView;
+        window.plotCurrentExpressionInGraph = plotCurrentExpressionInGraph;
+        window.setCalcAngleMode = setCalcAngleMode;
+        window.toggleCalcAngleMode = toggleCalcAngleMode;
+        window.calcInsertAns = calcInsertAns;
+        window.calcCopyResult = calcCopyResult;
+        window.calcSendToNote = calcSendToNote;
+        window.clearCalcHistory = clearCalcHistory;
+
+        function initCalcWorkbench() {
+            const screen = document.getElementById('calcScreen');
+            if (screen && !screen.__calcBound) {
+                screen.__calcBound = true;
+                screen.addEventListener('input', () => {
+                    updateCalcDisplayState(false);
+                    if (typeof notifyWatcherActivity === 'function') notifyWatcherActivity('calc');
+                });
+                screen.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        calcEval();
+                    }
+                });
+            }
+
+            document.querySelectorAll('#subtab-calcGraph .calc-rail-btn[data-calc-drawer]').forEach((btn) => {
+                if (btn.__calcDrawerBound) return;
+                btn.__calcDrawerBound = true;
+                btn.addEventListener('click', () => openCalcDrawer(btn.dataset.calcDrawer));
+            });
+
+            const graphBtn = document.getElementById('calcToolGraphBtn');
+            if (graphBtn && !graphBtn.__calcGraphBound) {
+                graphBtn.__calcGraphBound = true;
+                graphBtn.addEventListener('click', () => toggleCalcGraphView());
+            }
+
+            const closeBtn = document.getElementById('calcDrawerCloseBtn');
+            if (closeBtn && !closeBtn.__calcCloseBound) {
+                closeBtn.__calcCloseBound = true;
+                closeBtn.addEventListener('click', closeCalcDrawer);
+            }
+
+            const backdrop = document.getElementById('calcDrawerBackdrop');
+            if (backdrop && !backdrop.__calcBackdropBound) {
+                backdrop.__calcBackdropBound = true;
+                backdrop.addEventListener('click', closeCalcDrawer);
+            }
+
+            if (!window.__calcEscBound) {
+                window.__calcEscBound = true;
+                document.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape' && calcActiveDrawerKey) {
+                        closeCalcDrawer();
+                    }
+                });
+            }
+
+            syncCalcAngleUi();
+            syncCalcHistoryBadge();
+            updateCalcDisplayState(false);
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initCalcWorkbench);
+        } else {
+            initCalcWorkbench();
+        }
+
 
