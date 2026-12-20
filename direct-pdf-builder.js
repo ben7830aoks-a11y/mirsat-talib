@@ -74,10 +74,24 @@
         if (utils && typeof utils.waitForArabicFonts === 'function') {
             await utils.waitForArabicFonts(4000).catch(() => null);
         }
-        if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) {
+        if (typeof document !== 'undefined' && document.fonts) {
+            const fontSpecs = [
+                '400 16px "IBM Plex Sans Arabic"',
+                '600 16px "IBM Plex Sans Arabic"',
+                '700 20px "IBM Plex Sans Arabic"',
+                '700 24px "IBM Plex Sans Arabic"',
+                '700 18px "Cairo"',
+                '700 18px "Tajawal"'
+            ];
+            const loads = typeof document.fonts.load === 'function'
+                ? fontSpecs.map((spec) => Promise.resolve().then(() => document.fonts.load(spec)).catch(() => null))
+                : [];
             await Promise.race([
-                document.fonts.ready.catch(() => null),
-                new Promise((r) => setTimeout(r, 2500))
+                Promise.all([
+                    Promise.allSettled(loads),
+                    document.fonts.ready ? document.fonts.ready.catch(() => null) : Promise.resolve()
+                ]),
+                new Promise((r) => setTimeout(r, 3000))
             ]);
         }
         await waitAnimationFrame();
@@ -306,6 +320,198 @@
         return { frozen, restore };
     }
 
+    function enforceArabicHeadingStyles(el) {
+        if (!el || !el.style) return;
+        if (typeof el.setAttribute === 'function') {
+            el.setAttribute('dir', 'rtl');
+        }
+        const applyZeroSpacing = (node) => {
+            if (!node || !node.style) return;
+            if (typeof node.style.setProperty === 'function') {
+                node.style.setProperty('direction', 'rtl', 'important');
+                node.style.setProperty('unicode-bidi', 'isolate', 'important');
+                node.style.setProperty('letter-spacing', '0px', 'important');
+                node.style.setProperty('word-spacing', 'normal', 'important');
+                node.style.setProperty('font-feature-settings', 'normal', 'important');
+                node.style.setProperty('font-variant-ligatures', 'normal', 'important');
+                node.style.setProperty('text-wrap', 'normal', 'important');
+            } else {
+                node.style.direction = 'rtl';
+                node.style.unicodeBidi = 'isolate';
+                node.style.letterSpacing = '0px';
+                node.style.wordSpacing = 'normal';
+                node.style.fontFeatureSettings = 'normal';
+                node.style.fontVariantLigatures = 'normal';
+            }
+        };
+        applyZeroSpacing(el);
+        if (typeof el.querySelectorAll === 'function') {
+            el.querySelectorAll('span, strong, b, em, i, u, font, a').forEach((child) => {
+                if (!child.classList || (!child.classList.contains('math-bidi-isolate') && !child.closest('.katex'))) {
+                    applyZeroSpacing(child);
+                }
+            });
+        }
+    }
+
+    function shouldSnapshotHeadingAsCanvas(headingEl, cs, opts) {
+        const options = opts || {};
+        const text = String((headingEl && headingEl.textContent) || '').trim();
+        if (!text || !/[\u0600-\u06FF]/.test(text)) return false;
+        if (options.forceHeadingCanvasSnapshot) return true;
+
+        const ls = cs && cs.letterSpacing ? String(cs.letterSpacing).trim() : '0px';
+        if (ls && ls !== 'normal') {
+            const parsedLs = parseFloat(ls);
+            if (Number.isFinite(parsedLs) && Math.abs(parsedLs) > 0.01) {
+                return true;
+            }
+        }
+
+        if (typeof document !== 'undefined' && document.fonts && typeof document.fonts.check === 'function') {
+            const fontSize = (cs && cs.fontSize) || '18px';
+            const fontWeight = (cs && cs.fontWeight) || '700';
+            try {
+                if (!document.fonts.check(`${fontWeight} ${fontSize} "IBM Plex Sans Arabic"`)) {
+                    return true;
+                }
+            } catch (_) {}
+        }
+
+        return false;
+    }
+
+    function renderHeadingHighDpiDataUrl(headingEl, cs) {
+        if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+        const text = String((headingEl && headingEl.textContent) || '').replace(/\s+/g, ' ').trim();
+        if (!text) return null;
+
+        const rect = typeof headingEl.getBoundingClientRect === 'function' ? headingEl.getBoundingClientRect() : null;
+        const width = Math.max(120, Math.ceil((rect && rect.width) || 680));
+        const fontSizePx = Math.max(12, parseFloat((cs && cs.fontSize) || '20') || 20);
+        const fontWeight = (cs && cs.fontWeight) || '700';
+        const fontFamily = (cs && cs.fontFamily) || '"IBM Plex Sans Arabic", "Cairo", "Tajawal", sans-serif';
+        const color = (cs && cs.color) || '#0f172a';
+        const padTop = parseFloat((cs && cs.paddingTop) || '0') || 0;
+        const padBottom = parseFloat((cs && cs.paddingBottom) || '6') || 6;
+        const padLeft = parseFloat((cs && cs.paddingLeft) || '0') || 0;
+        const padRight = parseFloat((cs && cs.paddingRight) || '0') || 0;
+        const lineHeightPx = Math.max(Math.round(fontSizePx * 1.45), parseFloat((cs && cs.lineHeight) || '0') || Math.round(fontSizePx * 1.45));
+        const borderBottomW = parseFloat((cs && cs.borderBottomWidth) || '0') || 0;
+        const borderBottomColor = (cs && cs.borderBottomColor) || 'rgba(37, 99, 235, 0.25)';
+
+        const measureCanvas = document.createElement('canvas');
+        const mctx = measureCanvas.getContext && measureCanvas.getContext('2d');
+        if (!mctx) return null;
+        mctx.font = `${fontWeight} ${fontSizePx}px ${fontFamily}`;
+
+        const maxLineW = Math.max(60, width - padLeft - padRight);
+        const words = text.split(' ');
+        const lines = [];
+        let cur = '';
+        for (const w of words) {
+            const next = cur ? `${cur} ${w}` : w;
+            if (cur && mctx.measureText(next).width > maxLineW) {
+                lines.push(cur);
+                cur = w;
+            } else {
+                cur = next;
+            }
+        }
+        if (cur) lines.push(cur);
+        if (!lines.length) lines.push(text);
+
+        const height = Math.max(
+            Math.ceil((rect && rect.height) || 0),
+            Math.ceil(padTop + lines.length * lineHeightPx + padBottom + borderBottomW)
+        );
+        const dpr = 3;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(width * dpr);
+        canvas.height = Math.ceil(height * dpr);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, width, height);
+        ctx.direction = 'rtl';
+        ctx.textAlign = (cs && cs.textAlign === 'center') ? 'center' : ((cs && cs.textAlign === 'left') ? 'left' : 'right');
+        ctx.textBaseline = 'middle';
+        ctx.font = `${fontWeight} ${fontSizePx}px ${fontFamily}`;
+        ctx.fillStyle = color;
+
+        const drawX = ctx.textAlign === 'center'
+            ? width / 2
+            : (ctx.textAlign === 'left' ? padLeft : width - padRight);
+
+        lines.forEach((line, idx) => {
+            const y = padTop + idx * lineHeightPx + lineHeightPx / 2;
+            ctx.fillText(line, drawX, y);
+        });
+
+        if (borderBottomW > 0) {
+            ctx.fillStyle = borderBottomColor;
+            ctx.fillRect(0, height - borderBottomW, width, borderBottomW);
+        }
+
+        const dataUrl = canvas.toDataURL('image/png');
+        if (!dataUrl || dataUrl === 'data:,' || !dataUrl.split(',')[1]) return null;
+        return { dataUrl, width, height };
+    }
+
+    function snapshotDisconnectedHeadingsAsHighDpiImages(rootEl, opts) {
+        const snapshots = [];
+        if (!rootEl || typeof rootEl.querySelectorAll !== 'function' || typeof document === 'undefined') {
+            return { snapshots, restore: () => {} };
+        }
+        const headings = Array.from(rootEl.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"]'));
+        for (const heading of headings) {
+            if (heading.closest && heading.closest('[data-pdf-ignore]')) continue;
+            const cs = typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+                ? window.getComputedStyle(heading)
+                : heading.style;
+            if (!shouldSnapshotHeadingAsCanvas(heading, cs, opts)) continue;
+
+            const rendered = renderHeadingHighDpiDataUrl(heading, cs);
+            if (!rendered) continue;
+
+            const img = document.createElement('img');
+            img.src = rendered.dataUrl;
+            img.alt = String(heading.textContent || '').trim();
+            img.setAttribute('data-pdf-heading-snapshot', '1');
+            img.setAttribute('data-pdf-temp', '1');
+            img.style.display = 'block';
+            img.style.width = `${rendered.width}px`;
+            img.style.maxWidth = '100%';
+            img.style.height = `${rendered.height}px`;
+            img.style.objectFit = 'contain';
+            img.style.marginTop = (cs && cs.marginTop) || '18px';
+            img.style.marginBottom = (cs && cs.marginBottom) || '8px';
+
+            const parent = heading.parentNode;
+            const nextSibling = heading.nextSibling;
+            if (parent) {
+                parent.replaceChild(img, heading);
+                snapshots.push({ heading, img, parent, nextSibling });
+            }
+        }
+
+        const restore = () => {
+            for (let i = snapshots.length - 1; i >= 0; i--) {
+                const entry = snapshots[i];
+                try {
+                    if (entry.img && entry.img.parentNode === entry.parent) {
+                        entry.parent.replaceChild(entry.heading, entry.img);
+                    } else if (entry.parent && !entry.heading.parentNode) {
+                        entry.parent.insertBefore(entry.heading, entry.nextSibling || null);
+                    }
+                } catch (_) {}
+            }
+        };
+
+        return { snapshots, restore };
+    }
+
     function cleanupTemporarySnapshotNodes(rootEl) {
         if (typeof document === 'undefined') return;
         document.querySelectorAll('[data-pdf-snapshot-host], [data-pdf-temp]').forEach((node) => {
@@ -314,7 +520,7 @@
             } catch (_) {}
         });
         if (rootEl && typeof rootEl.querySelectorAll === 'function') {
-            rootEl.querySelectorAll('[data-pdf-temp], [data-pdf-frozen-canvas]').forEach((node) => {
+            rootEl.querySelectorAll('[data-pdf-temp], [data-pdf-frozen-canvas], [data-pdf-heading-snapshot]').forEach((node) => {
                 try {
                     if (node.parentNode) node.parentNode.removeChild(node);
                 } catch (_) {}
@@ -428,6 +634,11 @@
                 svg.style.overflow = 'visible';
                 svg.style.transform = 'none';
             }
+        });
+
+        // Enforce dir="rtl", unicode-bidi: isolate, and letter-spacing: 0 on heading elements in the export clone
+        cloned.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"], .note-title, .note-graph-card-title, .pdf-doc-title').forEach((heading) => {
+            enforceArabicHeadingStyles(heading);
         });
 
         // Prevent free-positioned cards from overflowing the 794px sheet edge
@@ -574,6 +785,7 @@
         let offscreenHost = null;
         let freezeState = { frozen: [], restore: () => {} };
         let mathBoxState = { saved: [], restore: () => {} };
+        let headingSnapshotState = { snapshots: [], restore: () => {} };
 
         try {
             const html2canvasFn = await resolveHtml2Canvas();
@@ -640,6 +852,7 @@
 
             const imgStats = await waitAndPruneCloneImages(cloned);
             await waitForFontsAndFrames();
+            headingSnapshotState = snapshotDisconnectedHeadingsAsHighDpiImages(cloned, options);
 
             const rect = offscreenHost.getBoundingClientRect();
             const captureW = Math.max(SHEET_WIDTH_PX, Math.ceil(offscreenHost.scrollWidth || (rect ? rect.width : 0) || SHEET_WIDTH_PX));
@@ -763,6 +976,7 @@
                 filename: safeName
             };
         } finally {
+            headingSnapshotState.restore();
             freezeState.restore();
             mathBoxState.restore();
             cleanupTemporarySnapshotNodes(sheetEl);
@@ -783,6 +997,10 @@
         sanitizeFilename,
         resolveJsPdfConstructor,
         resolveHtml2Canvas,
+        waitForFontsAndFrames,
+        enforceArabicHeadingStyles,
+        shouldSnapshotHeadingAsCanvas,
+        snapshotDisconnectedHeadingsAsHighDpiImages,
         snapshotInlineMathBoxes,
         freezeCanvasesInElement,
         cleanupTemporarySnapshotNodes,

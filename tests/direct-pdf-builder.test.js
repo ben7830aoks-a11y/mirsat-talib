@@ -362,4 +362,133 @@ test('computeA4SlicePlan maps html2canvas pixel dimensions without double-scalin
     assert.equal(builder.isCanvasSliceBlank(allWhiteCanvas), true);
 });
 
+test('waitForFontsAndFrames explicitly loads IBM Plex Sans Arabic and awaits document.fonts.ready', async () => {
+    const loadedSpecs = [];
+    let readyAwaited = false;
+    global.document = {
+        fonts: {
+            load: async (spec) => { loadedSpecs.push(spec); },
+            ready: Promise.resolve().then(() => { readyAwaited = true; })
+        }
+    };
+    try {
+        await builder.waitForFontsAndFrames();
+        assert.ok(loadedSpecs.some((s) => s.includes('IBM Plex Sans Arabic')));
+        assert.equal(readyAwaited, true);
+    } finally {
+        delete global.document;
+    }
+});
+
+test('prepareClonedSheetForSnapshot enforces dir=rtl, unicode-bidi=isolate, letter-spacing=0 on headings and CSS removes non-zero heading letter-spacing', () => {
+    const styles1 = fs.readFileSync(path.join(__dirname, '..', 'styles_1.css'), 'utf8');
+    const dsCss = fs.readFileSync(path.join(__dirname, '..', 'design-system.css'), 'utf8');
+    assert.match(styles1, /:where\(#wordRichEditor\) h1, :where\(#wordRichEditor\) h2 \{ letter-spacing:\s*0;/);
+    assert.match(dsCss, /h1, h2, h3, h4 \{[^}]*letter-spacing:\s*0;/);
+
+    const spanChild = {
+        classList: { contains: () => false },
+        closest: () => null,
+        style: {
+            props: {},
+            setProperty(k, v, p) { this.props[k] = `${v}${p ? ' !' + p : ''}`; }
+        }
+    };
+    const h2 = {
+        tagName: 'H2',
+        attrs: {},
+        setAttribute(k, v) { this.attrs[k] = v; },
+        getAttribute(k) { return this.attrs[k] || ''; },
+        querySelectorAll: () => [spanChild],
+        style: {
+            props: {},
+            setProperty(k, v, p) { this.props[k] = `${v}${p ? ' !' + p : ''}`; }
+        }
+    };
+    const sheetClone = {
+        style: {},
+        querySelectorAll: (sel) => (sel.includes('h1, h2, h3') ? [h2] : [])
+    };
+
+    builder.prepareClonedSheetForSnapshot(sheetClone);
+
+    assert.equal(h2.getAttribute('dir'), 'rtl');
+    assert.equal(h2.style.props.direction, 'rtl !important');
+    assert.equal(h2.style.props['unicode-bidi'], 'isolate !important');
+    assert.equal(h2.style.props['letter-spacing'], '0px !important');
+    assert.equal(spanChild.style.props['letter-spacing'], '0px !important');
+});
+
+test('snapshotDisconnectedHeadingsAsHighDpiImages converts disconnected Arabic headings to high-DPI RTL canvas img and restores in finally', () => {
+    const fakeCtx = {
+        scale() {},
+        clearRect() {},
+        measureText: (t) => ({ width: t.length * 10 }),
+        fillText() {},
+        fillRect() {}
+    };
+    const heading = {
+        tagName: 'H2',
+        textContent: 'التمرين الرابع : (07 نقاط) - الدوال العددية',
+        style: {
+            letterSpacing: '0.2px',
+            fontSize: '20px',
+            fontWeight: '700',
+            fontFamily: '"IBM Plex Sans Arabic", sans-serif',
+            color: '#2563eb'
+        },
+        getBoundingClientRect: () => ({ width: 680, height: 36 }),
+        closest: () => null
+    };
+    const parent = {
+        children: [heading],
+        replaceChild(newNode, oldNode) {
+            const idx = this.children.indexOf(oldNode);
+            if (idx !== -1) this.children[idx] = newNode;
+            newNode.parentNode = this;
+        },
+        insertBefore(newNode) {
+            this.children.push(newNode);
+        }
+    };
+    heading.parentNode = parent;
+    heading.nextSibling = null;
+
+    global.document = {
+        createElement: (tag) => {
+            if (tag === 'canvas') {
+                return {
+                    width: 0,
+                    height: 0,
+                    getContext: () => fakeCtx,
+                    toDataURL: () => 'data:image/png;base64,HEADINGIMG'
+                };
+            }
+            return {
+                tagName: tag.toUpperCase(),
+                style: {},
+                attrs: {},
+                setAttribute(k, v) { this.attrs[k] = v; },
+                getAttribute(k) { return this.attrs[k] || ''; }
+            };
+        }
+    };
+
+    try {
+        const fakeRoot = { querySelectorAll: () => [heading] };
+        const state = builder.snapshotDisconnectedHeadingsAsHighDpiImages(fakeRoot);
+        assert.equal(state.snapshots.length, 1);
+        assert.equal(parent.children[0].tagName, 'IMG');
+        assert.equal(parent.children[0].getAttribute('data-pdf-heading-snapshot'), '1');
+        assert.equal(parent.children[0].src, 'data:image/png;base64,HEADINGIMG');
+        assert.equal(fakeCtx.direction, 'rtl');
+
+        state.restore();
+        assert.equal(parent.children[0], heading);
+    } finally {
+        delete global.document;
+    }
+});
+
+
 

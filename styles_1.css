@@ -452,7 +452,7 @@ body.bot-paused .bot-teacher-svg * { animation-play-state: paused !important; }
     outline: none;
     caret-color: var(--accent, var(--c-accent));
 }
-:where(#wordRichEditor) h1, :where(#wordRichEditor) h2 { letter-spacing: 0.2px; margin: 18px 0 8px; }
+:where(#wordRichEditor) h1, :where(#wordRichEditor) h2 { letter-spacing: 0; margin: 18px 0 8px; }
 #wordRichEditor h2 { border-bottom: 1px solid rgba(37, 99, 235, 0.25); padding-bottom: 6px; }
 #wordRichEditor blockquote {
     border-inline-start: 3px solid var(--accent, var(--c-accent));
