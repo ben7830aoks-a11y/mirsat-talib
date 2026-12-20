@@ -4,208 +4,362 @@ const fs = require('node:fs');
 const path = require('node:path');
 const builder = require('../direct-pdf-builder.js');
 
-test('DirectPdfBuilder wraps Arabic RTL text cleanly and hard-wraps oversized unbroken tokens', () => {
-    const measure = (s) => s.length * 8;
-    const lines = builder.wrapTextLines(measure, 'اختبار مادة الرياضيات للصف الثالث الثانوي حول الدوال الأسية', 160);
-    assert.ok(lines.length >= 2, 'should wrap into multiple lines');
-    assert.ok(lines.every((l) => measure(l) <= 160), 'every wrapped line must respect max width');
+test('exportExactSheetToPdf computes A4 slice plan accurately without trailing micro-slices', () => {
+    const single = builder.computeA4SlicePlan(1588, 1800, { marginMm: 8 });
+    assert.equal(single.length, 1);
+    assert.equal(single[0].srcY, 0);
+    assert.equal(single[0].widthMm, 194);
 
-    const longTokenLines = builder.wrapTextLines(measure, 'f(x)=sin(x)+cos(x)+tan(x)+ln(x)+sqrt(x^2+1)', 80);
-    assert.ok(longTokenLines.length >= 3, 'long equation token must hard-wrap safely');
+    const multi = builder.computeA4SlicePlan(1588, 4800, { marginMm: 8 });
+    assert.equal(multi.length, 3);
+    assert.equal(multi[0].srcY, 0);
+    assert.ok(multi[1].srcY > 0);
+    assert.ok(multi[2].srcY > multi[1].srcY);
+    assert.ok(multi.every((s) => s.srcH > 4 && s.heightMm > 0));
 });
 
-test('DirectPdfBuilder paginates deterministically without creating blank pages', () => {
-    const items = [
-        { type: 'heading', height: 60 },
-        { type: 'textLines', height: 220 },
-        { type: 'graphCard', height: 300 },
-        { type: 'pageBreak', height: 0 },
-        { type: 'pageBreak', height: 0 },
-        { type: 'textLines', height: 180 },
-        { type: 'graphCard', height: 260 }
-    ];
-    const pages = builder.paginateItems(items, { firstPageCapacity: 400, nextPageCapacity: 400 });
-    assert.equal(pages.length, 4, 'must split into exactly 4 non-empty pages with consecutive pageBreaks collapsed');
-    assert.ok(pages.every((p) => p.length > 0), 'zero blank pages allowed');
+test('exportExactSheetToPdf freezes live <canvas> elements into temporary <img> data URLs and restores live DOM', () => {
+    const nodes = [];
+    const fakeCanvas = {
+        width: 400,
+        height: 240,
+        className: 'math-canvas',
+        style: { cssText: 'width: 100%;' },
+        getAttribute: (k) => (k === 'aria-label' ? 'منحنى رياضي' : ''),
+        closest: () => null,
+        toDataURL: () => 'data:image/png;base64,AAA'
+    };
+    const fakeParent = {
+        children: [fakeCanvas],
+        replaceChild(newNode, oldNode) {
+            const idx = this.children.indexOf(oldNode);
+            if (idx !== -1) this.children[idx] = newNode;
+            if (oldNode.parentNode === this) oldNode.parentNode = null;
+            newNode.parentNode = this;
+        },
+        insertBefore(newNode) {
+            this.children.push(newNode);
+            newNode.parentNode = this;
+        }
+    };
+    fakeCanvas.parentNode = fakeParent;
+    fakeCanvas.nextSibling = null;
+
+    global.document = {
+        createElement: (tag) => ({
+            tagName: tag.toUpperCase(),
+            style: {},
+            attrs: {},
+            setAttribute(k, v) { this.attrs[k] = v; },
+            getAttribute(k) { return this.attrs[k] || ''; }
+        })
+    };
+
+    try {
+        const fakeSheet = {
+            querySelectorAll: (sel) => (sel === 'canvas' ? [fakeCanvas] : nodes)
+        };
+        const { frozen, restore } = builder.freezeCanvasesInElement(fakeSheet);
+        assert.equal(frozen.length, 1);
+        assert.equal(fakeParent.children[0].tagName, 'IMG');
+        assert.equal(fakeParent.children[0].src, 'data:image/png;base64,AAA');
+        assert.equal(fakeParent.children[0].getAttribute('data-pdf-frozen-canvas'), '1');
+
+        restore();
+        assert.equal(fakeParent.children[0], fakeCanvas, 'live DOM canvas must be restored in finally');
+    } finally {
+        delete global.document;
+    }
 });
 
-test('DirectPdfBuilder strips internal "### مواصفات الرسم البياني (Cf)" draft blocks from markdown and HTML', () => {
-    const markdown = [
-        'التمرين الأول:',
-        'نعتبر الدالة f(x) = x^2 - 1 على ℝ.',
-        '### مواصفات الرسم البياني (Cf)',
-        '- المعلم: متعامد ومتجانس (O; i, j)',
-        '- المقارب: y = 0',
-        '- النقاط المساعدة: (0 ; -1), (1 ; 0)',
-        '',
-        'التمرين الثاني:',
-        'احسب نهاية الدالة g(x) = ln(x).'
-    ].join('\n');
-
-    const cleaned = builder.stripGraphDraftSpecBlocks(markdown);
-    assert.doesNotMatch(cleaned, /مواصفات الرسم البياني/);
-    assert.doesNotMatch(cleaned, /النقاط المساعدة/);
-    assert.match(cleaned, /التمرين الأول:/);
-    assert.match(cleaned, /التمرين الثاني:/);
-
-    const html = '<h3>التمرين الأول</h3><p>ارسم المنحنى (Cf)</p><h3>مواصفات الرسم البياني (Cf)</h3><ul><li>المجال: [-2, 4]</li><li>السلم: 1cm</li></ul><h3>التمرين الثاني</h3><p>ادرس تغيرات g(x)</p>';
-    const blocks = builder.extractBlocksFromHtml(html, { includeAnchors: true });
-    const texts = blocks.map((b) => b.text || '').join(' ');
-    assert.doesNotMatch(texts, /مواصفات الرسم البياني/);
-    assert.doesNotMatch(texts, /المجال:/);
-    assert.ok(blocks.some((b) => b.type === 'graphSlotAnchor' && b.symbol === 'Cf'), 'keeps an internal anchor for placing (Cf) inline');
-});
-
-test('DirectPdfBuilder places math graphs inline inside their owning exercise block (not at end on a separate page)', () => {
-    const html = [
-        '<h3>التمرين الأول</h3>',
-        '<p>نعتبر الدالة f(x) = e^x - 1 ومنحناها البياني (Cf).</p>',
-        '<h3>مواصفات الرسم البياني (Cf)</h3>',
-        '<ul><li>المقارب: y = -1</li></ul>',
-        '<h3>التمرين الثاني</h3>',
-        '<p>نعتبر الدالة g(x) = ln(x) ومنحناها البياني (Cg).</p>',
-        '<p>📈 منحنى f(x)</p>'
-    ].join('');
-
-    const parsed = builder.extractBlocksFromHtml(html, { includeAnchors: true });
-    const graphs = [
-        { id: 'g_cg', type: 'graph', title: 'منحنى g(x) (Cg)', formula: 'g(x) = ln(x)' },
-        { id: 'g_cf', type: 'graph', title: 'منحنى f(x) (Cf)', formula: 'f(x) = e^x - 1' }
-    ];
-
-    const merged = builder.attachGraphsToExerciseBlocks(parsed, graphs);
-    const ex1Idx = merged.findIndex((b) => b.text && b.text.includes('التمرين الأول'));
-    const ex2Idx = merged.findIndex((b) => b.text && b.text.includes('التمرين الثاني'));
-    const cfIdx = merged.findIndex((b) => b.type === 'graphAttachment' && b.attachment.id === 'g_cf');
-    const cgIdx = merged.findIndex((b) => b.type === 'graphAttachment' && b.attachment.id === 'g_cg');
-
-    assert.ok(ex1Idx !== -1 && ex2Idx !== -1);
-    assert.ok(cfIdx > ex1Idx && cfIdx < ex2Idx, '(Cf) graph must sit inline inside Exercise 1 before Exercise 2');
-    assert.ok(cgIdx > ex2Idx, '(Cg) graph must sit inline inside Exercise 2');
-});
-
-test('DirectPdfBuilder single-cursorY planner constrains chart height (<=85mm), preserves aspect ratio, right-aligns RTL, and only adds page when cursorY + drawH > pageHeight - margin', () => {
-    // 1. Check chart geometry constraint and RTL right-alignment
-    const rect = builder.computeInlineChartRectMm(1200, 800, { pageWidthMm: 210, marginMm: 13, maxHeightMm: 80 });
-    assert.ok(rect.drawH >= 65 && rect.drawH <= 85, `expected height 65-85mm, got ${rect.drawH}`);
-    const expectedRatio = 1200 / 800;
-    assert.ok(Math.abs((rect.drawW / rect.drawH) - expectedRatio) < 0.02, 'aspect ratio must be preserved');
-    assert.ok(Math.abs(rect.drawX - (210 - 13 - rect.drawW)) < 0.05, 'chart must be right-aligned inside RTL margins');
-
-    // 2. Check cursorY keeps text + inline chart on page 1 when it fits, and only adds page on overflow
-    const fittingPlan = builder.planCursorYFlow([
-        { type: 'heading', heightMm: 14 },
-        { type: 'textLines', heightMm: 45 },
-        { type: 'chart', natW: 800, natH: 500, maxHeightMm: 80, gapMm: 4 },
-        { type: 'heading', heightMm: 14 },
-        { type: 'textLines', heightMm: 30 }
-    ], { headerHeightMm: 22 });
-
-    assert.equal(fittingPlan.totalPages, 1, 'Exercise 1 + inline chart + Exercise 2 fit together on page 1 without pushing chart to page 2');
-    assert.equal(fittingPlan.pageAddCount, 0);
-
-    // 3. Overflow triggers addPage only when cursorY + drawH > pageHeight - margin - footerReserve
-    const overflowPlan = builder.planCursorYFlow([
-        { type: 'heading', heightMm: 14 },
-        { type: 'textLines', heightMm: 175 },
-        { type: 'chart', natW: 900, natH: 600, maxHeightMm: 80, gapMm: 4 }
-    ], { headerHeightMm: 22 });
-
-    assert.equal(overflowPlan.totalPages, 2);
-    assert.equal(overflowPlan.pageAddCount, 1);
-    assert.equal(overflowPlan.placements[2].pageIndex, 1);
-    assert.equal(overflowPlan.placements[2].pageBreakTriggered, true);
-    assert.equal(overflowPlan.placements[2].yMm, builder.MARGIN_MM);
-
-    // 4. Compact inline editor-preview dimensions keep longer exercises + charts together on Page 1
-    const compactRect = builder.computeInlineChartRectMm(900, 600, { widthPercent: 55 });
-    assert.ok(compactRect.drawH <= 62, `compact editor preview chart height should fit comfortably inline (got ${compactRect.drawH}mm)`);
-    const compactExamPlan = builder.planCursorYFlow([
-        { type: 'heading', heightMm: 14 },
-        { type: 'textLines', heightMm: 120 },
-        { type: 'chart', natW: 900, natH: 600, widthPercent: 55, gapMm: 3 },
-        { type: 'heading', heightMm: 14 },
-        { type: 'textLines', heightMm: 45 }
-    ], { headerHeightMm: 20 });
-    assert.equal(compactExamPlan.placements[2].pageIndex, 0, 'Compact inline chart must stay inside its exercise on Page 1 without being pushed to a separate page');
-});
-
-test('DirectPdfBuilder handles exercise headings with points and deduplicates DOM-embedded graphs', () => {
-    const blocks = [
-        { type: 'heading', level: 3, text: 'التمرين الأول (6 نقاط)' },
-        { type: 'paragraph', text: 'نعتبر الدالة f(x) = x^2.' },
-        { type: 'svg', svgMarkup: '<svg></svg>', graphId: 'g_dom' },
-        { type: 'heading', level: 3, text: 'التمرين الثاني (7 نقاط)' },
-        { type: 'paragraph', text: 'ادرس الدالة g(x) = ln(x).' }
-    ];
-    const graphs = [
-        { id: 'g_dom', type: 'graph', title: 'منحنى f(x)', formula: 'f(x) = x^2' },
-        { id: 'g_ex2', type: 'graph', title: 'منحنى الثانية', formula: 'g(x) = ln(x)' }
-    ];
-    const merged = builder.attachGraphsToExerciseBlocks(blocks, graphs);
-    const graphAttachments = merged.filter((b) => b.type === 'graphAttachment');
-    assert.equal(graphAttachments.length, 1, 'DOM-embedded g_dom must not be duplicated at the end');
-    assert.equal(graphAttachments[0].attachment.id, 'g_ex2');
-    const ex2Idx = merged.findIndex((b) => b.text && b.text.includes('التمرين الثاني'));
-    const ex2GraphIdx = merged.findIndex((b) => b.type === 'graphAttachment' && b.attachment.id === 'g_ex2');
-    assert.ok(ex2GraphIdx > ex2Idx, 'g_ex2 must stay inside Exercise 2');
-
-    const pdfUtils = require('../note-graph-pdf-utils.js');
-    const markup = pdfUtils.buildPdfDocumentMarkup([{
-        id: 1,
-        title: 'اختبار',
-        htmlContent: '<h3>التمرين الأول</h3><p>ارسم (Cf)</p><h3>التمرين الثاني</h3><p>احسب النهاية</p>',
-        attachments: [{ id: 'g1', type: 'graph', title: 'منحنى (Cf)', formula: 'f(x) = x^2', svgMarkup: '<svg width="400" height="240"></svg>' }]
-    }]);
-    const markupBody = markup.replace(/<style[\s\S]*?<\/style>/i, '');
-    assert.doesNotMatch(markupBody, /pdf-graphs-section/, 'graphs must stay inside their owning exercise rather than a separate trailing section');
-    assert.ok(markupBody.indexOf('<svg') > markupBody.indexOf('التمرين الأول') && markupBody.indexOf('<svg') < markupBody.indexOf('التمرين الثاني'));
-});
-
-test('DirectPdfBuilder isolates mixed Arabic + math expressions with RTL/LTR Unicode isolates', () => {
-    const input = 'نعتبر الدالة f(x) = x^2 - 3x + 2 على ℝ ومنحناها (Cf) عند النقطة A(1 ; 0).';
-    const isolated = builder.isolateRtlMathText(input);
-    assert.match(isolated, /\u2066f\(x\) = x\^2 - 3x \+ 2\u2069/);
-    assert.match(isolated, /\u2066\(Cf\)\u2069/);
-    assert.match(isolated, /\u2066A\(1 ; 0\)\u2069/);
-});
-
-test('DirectPdfBuilder extracts structured blocks and detects relative /api/images/ paths', () => {
-    assert.equal(builder.isApiImagePathOrId('/api/images/img_1234567890'), true);
-    assert.equal(builder.isApiImagePathOrId('im_abcdefghij'), true);
-    assert.equal(builder.isApiImagePathOrId('data:image/png;base64,abc'), false);
-
-    const blocks = builder.extractBlocksFromHtml('<h2>عنوان الدرس</h2><p>شرح الدالة الأسية</p><ul><li>ملاحظة أولى</li></ul><button>حذف</button>');
-    assert.equal(blocks.length, 3);
-    assert.equal(blocks[0].type, 'heading');
-    assert.equal(blocks[1].type, 'paragraph');
-    assert.equal(blocks[2].type, 'listItem');
-});
-
-test('win-notes.js uses DirectPdfBuilder directly (zero html2canvas, zero window.print() in exportNotesCollectionAsPDF)', () => {
+test('exportExactSheetToPdf removes separate exercise rebuilding/graph moving and preserves WYSIWYG DOM snapshot contract', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const winNotes = fs.readFileSync(path.join(__dirname, '..', 'win-notes.js'), 'utf8');
     const builderSrc = fs.readFileSync(path.join(__dirname, '..', 'direct-pdf-builder.js'), 'utf8');
 
+    assert.match(html, /html2canvas@1\.4\.1\/dist\/html2canvas\.min\.js/);
+    assert.match(html, /jspdf@2\.5\.2\/dist\/jspdf\.umd\.min\.js/);
     assert.match(html, /direct-pdf-builder\.js/);
-    assert.match(builderSrc, /PDFLib/);
-    assert.match(builderSrc, /pdfDoc\.embedJpg/);
+
+    // Must implement exportExactSheetToPdf WYSIWYG snapshot pipeline with resilient jsPDF loading & cleanup
+    assert.match(builderSrc, /async function exportExactSheetToPdf/);
+    assert.match(builderSrc, /resolveJsPdfConstructor/);
+    assert.match(builderSrc, /extractJsPdfFromHtml2Pdf/);
+    assert.match(builderSrc, /loadScriptSequential/);
+    assert.match(builderSrc, /snapshotInlineMathBoxes/);
+    assert.match(builderSrc, /freezeCanvasesInElement/);
+    assert.match(builderSrc, /cleanupTemporarySnapshotNodes/);
+    assert.match(builderSrc, /SHEET_WIDTH_PX = 794/);
+    assert.match(builderSrc, /overflow:visible/);
+    assert.match(builderSrc, /direction:rtl/);
+    assert.match(builderSrc, /requestAnimationFrame/);
+    assert.match(builderSrc, /document\.fonts\.ready/);
+    assert.match(builderSrc, /html2canvasFn/);
+    assert.match(builderSrc, /data-pdf-ignore/);
     assert.match(builderSrc, /doc\.addImage/);
     assert.match(builderSrc, /doc\.addPage/);
-    assert.match(builderSrc, /cursorY \+ drawH > pageHeight/);
-    assert.match(builderSrc, /ctx\.direction = 'rtl'/);
+    assert.match(builderSrc, /finally\s*\{[\s\S]*freezeState\.restore\(\)[\s\S]*mathBoxState\.restore\(\)[\s\S]*cleanupTemporarySnapshotNodes\(sheetEl\)/);
     assert.match(builderSrc, /triggerBlobDownload/);
-    assert.doesNotMatch(builderSrc, /html2canvas/);
+
+    // Must NOT contain separate exercise rebuilding / graph moving / print dialog
+    assert.doesNotMatch(builderSrc, /attachGraphsToExerciseBlocks/);
     assert.doesNotMatch(builderSrc, /window\.print/);
 
-    const fnStart = winNotes.indexOf('async function exportNotesCollectionAsPDF');
-    const fnEnd = winNotes.indexOf('async function exportNoteAsPDF', fnStart);
-    assert.ok(fnStart !== -1 && fnEnd > fnStart);
-    const fnBody = winNotes.slice(fnStart, fnEnd);
+    // win-notes.js exports directly via exportExactSheetToPdf without window.print
+    const startIdx = winNotes.indexOf('async function runExactSheetPdfExport');
+    const endIdx = winNotes.indexOf('window.exportAllNotesAsPDF = exportAllNotesAsPDF;', startIdx);
+    assert.ok(startIdx !== -1 && endIdx > startIdx);
+    const exportSection = winNotes.slice(startIdx, endIdx);
 
-    assert.match(fnBody, /builder\.exportNotesToPdf/);
-    assert.doesNotMatch(fnBody, /html2canvas/);
-    assert.doesNotMatch(fnBody, /window\.print/);
-    assert.match(fnBody, /console\.error\('\[exportNotesCollectionAsPDF\] PDF export failed:', err\);/);
-    assert.match(fnBody, /لم يتم تنزيل ملف فارغ/);
+    assert.match(exportSection, /exportExactSheetToPdf/);
+    assert.match(exportSection, /getElementById\('notePageSheet'\)/);
+    assert.match(exportSection, /console\.error\('\[exportNotesCollectionAsPDF\] PDF export failed:', err\);/);
+    assert.match(exportSection, /لم يتم تنزيل ملف فارغ/);
+    assert.doesNotMatch(exportSection, /window\.print/);
 });
+
+test('resolveJsPdfConstructor handles window.jspdf.jsPDF, window.jsPDF, and html2pdf bundle extraction fallback', async () => {
+    function FakeJsPDF() {}
+    global.window = { jspdf: { jsPDF: FakeJsPDF } };
+    try {
+        assert.equal(await builder.resolveJsPdfConstructor(), FakeJsPDF);
+
+        global.window = { jsPDF: FakeJsPDF };
+        assert.equal(await builder.resolveJsPdfConstructor(), FakeJsPDF);
+
+        // Simulate missing global window.jspdf where html2pdf internal bundle provides the constructor
+        global.document = {
+            createElement: () => ({ textContent: '' })
+        };
+        global.window = {
+            html2pdf: () => ({
+                from: () => ({
+                    toPdf: () => ({
+                        get: async (key) => (key === 'pdf'
+                            ? new (class ExtractedPdf {
+                                addPage() {}
+                                addImage() {}
+                            })()
+                            : null)
+                    })
+                })
+            })
+        };
+        const extracted = await builder.resolveJsPdfConstructor();
+        assert.equal(typeof extracted, 'function');
+        assert.equal(extracted.name, 'ExtractedPdf');
+    } finally {
+        delete global.window;
+        delete global.document;
+    }
+});
+
+test('snapshotInlineMathBoxes and cleanupTemporarySnapshotNodes restore inline math boxes and purge temporary nodes', () => {
+    const mathEl = {
+        className: 'math-bidi-isolate',
+        style: { cssText: 'display:inline-block;width:auto;' },
+        attrs: { dir: 'ltr' },
+        getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+        setAttribute(k, v) { this.attrs[k] = v; },
+        removeAttribute(k) { delete this.attrs[k]; }
+    };
+
+    const tempNodesRemoved = [];
+    const makeTempNode = (id) => ({
+        id,
+        parentNode: {
+            removeChild(n) { tempNodesRemoved.push(n.id); }
+        }
+    });
+    const hostNode = makeTempNode('host');
+    const tempNode = makeTempNode('temp');
+
+    global.document = {
+        querySelectorAll: (sel) => (sel.includes('data-pdf-snapshot-host') ? [hostNode] : [])
+    };
+
+    try {
+        const fakeSheet = {
+            querySelectorAll: (sel) => {
+                if (sel.includes('.math-bidi-isolate')) return [mathEl];
+                if (sel.includes('data-pdf-temp')) return [tempNode];
+                return [];
+            }
+        };
+
+        const state = builder.snapshotInlineMathBoxes(fakeSheet);
+        // Simulate accidental stretching mutation during export
+        mathEl.style.cssText = 'width:794px;display:block;';
+        mathEl.setAttribute('dir', 'rtl');
+        mathEl.className = 'stretched';
+
+        state.restore();
+        assert.equal(mathEl.style.cssText, 'display:inline-block;width:auto;');
+        assert.equal(mathEl.getAttribute('dir'), 'ltr');
+        assert.equal(mathEl.className, 'math-bidi-isolate');
+
+        builder.cleanupTemporarySnapshotNodes(fakeSheet);
+        assert.deepEqual(tempNodesRemoved, ['host', 'temp']);
+    } finally {
+        delete global.document;
+    }
+});
+
+test('freezeCanvasesInElement preserves getBoundingClientRect aspect ratio with object-fit contain, drops stretched classes, and skips empty toDataURL', () => {
+    const validCanvas = {
+        width: 800,
+        height: 400,
+        className: 'stretched-chart-class w-full',
+        style: { cssText: 'width: 100%;' },
+        getBoundingClientRect: () => ({ width: 520, height: 260 }),
+        getAttribute: (k) => (k === 'aria-label' ? 'رسم بياني للدالة' : ''),
+        closest: () => null,
+        toDataURL: () => 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+    };
+    const emptyCanvas = {
+        width: 300,
+        height: 150,
+        className: 'empty-chart',
+        style: { cssText: '' },
+        getBoundingClientRect: () => ({ width: 300, height: 150 }),
+        getAttribute: () => '',
+        closest: () => null,
+        toDataURL: () => 'data:,'
+    };
+    const parent = {
+        children: [validCanvas, emptyCanvas],
+        replaceChild(newNode, oldNode) {
+            const idx = this.children.indexOf(oldNode);
+            if (idx !== -1) this.children[idx] = newNode;
+            newNode.parentNode = this;
+        },
+        insertBefore(newNode) {
+            this.children.push(newNode);
+        }
+    };
+    validCanvas.parentNode = parent;
+    emptyCanvas.parentNode = parent;
+
+    global.document = {
+        createElement: (tag) => ({
+            tagName: tag.toUpperCase(),
+            className: '',
+            style: {},
+            attrs: {},
+            setAttribute(k, v) { this.attrs[k] = v; },
+            getAttribute(k) { return this.attrs[k] || ''; }
+        })
+    };
+
+    try {
+        const fakeSheet = { querySelectorAll: (sel) => (sel === 'canvas' ? [validCanvas, emptyCanvas] : []) };
+        const state = builder.freezeCanvasesInElement(fakeSheet);
+        assert.equal(state.frozen.length, 1);
+
+        const frozenImg = parent.children[0];
+        assert.equal(frozenImg.tagName, 'IMG');
+        assert.equal(frozenImg.className, '', 'must not copy stretched classes onto frozen img');
+        assert.equal(frozenImg.style.objectFit, 'contain');
+        assert.equal(frozenImg.style.width, '520px');
+        assert.equal(frozenImg.style.height, '260px');
+
+        // Empty toDataURL canvas must NOT be replaced
+        assert.equal(parent.children[1], emptyCanvas);
+        state.restore();
+        assert.equal(parent.children[0], validCanvas);
+    } finally {
+        delete global.document;
+    }
+});
+
+test('prepareClonedSheetForSnapshot forces transform none, zoom 1, and overflow visible on sheet and chart/math ancestors', () => {
+    const makeEl = (cls) => ({
+        className: cls,
+        classList: {
+            contains: (c) => cls.split(/\s+/).includes(c),
+            remove: () => {}
+        },
+        style: { transform: 'scale(0.85)', zoom: '0.85', overflow: 'hidden', maxHeight: '300px' },
+        attrs: {},
+        getAttribute(k) { return this.attrs[k] || ''; },
+        setAttribute(k, v) { this.attrs[k] = v; },
+        removeAttribute() {},
+        remove() {}
+    });
+
+    const ancestorWrap = makeEl('note-graph-stage');
+    const svgWrap = makeEl('note-graph-svg-wrap');
+    const svgNode = makeEl('ssp-vector-graph');
+    svgNode.attrs = { width: '600', height: '400' };
+    svgWrap.parentNode = ancestorWrap;
+    svgNode.parentNode = svgWrap;
+
+    const sheetClone = makeEl('note-page-sheet');
+    ancestorWrap.parentNode = sheetClone;
+
+    sheetClone.querySelectorAll = (sel) => {
+        if (sel.includes('.note-graph-svg-wrap') || sel.includes('.note-graph-stage')) {
+            return [ancestorWrap, svgWrap];
+        }
+        if (sel === 'img, svg, canvas, .note-graph-card, .math-bidi-isolate, [data-latex], .katex') {
+            return [svgNode];
+        }
+        if (sel === 'svg') return [svgNode];
+        return [];
+    };
+
+    builder.prepareClonedSheetForSnapshot(sheetClone);
+
+    for (const el of [sheetClone, ancestorWrap, svgWrap]) {
+        assert.equal(el.style.transform, 'none');
+        assert.equal(el.style.zoom, '1');
+        assert.equal(el.style.overflow, 'visible');
+        assert.equal(el.style.maxHeight, 'none');
+    }
+    assert.equal(svgNode.getAttribute('viewBox'), '0 0 600 400');
+    assert.equal(svgNode.style.maxWidth, '100%');
+    assert.equal(svgNode.style.transform, 'none');
+});
+
+test('computeA4SlicePlan maps html2canvas pixel dimensions without double-scaling and isCanvasSliceBlank checks full canvas', () => {
+    // 1588px canvas (794px @ scale:2) maps directly to 194mm printable width
+    const slices = builder.computeA4SlicePlan(1588, 3000, { marginMm: 8 });
+    assert.equal(slices.length, 2);
+    assert.equal(slices[0].srcX, 0);
+    assert.equal(slices[0].srcW, 1588);
+    assert.equal(slices[1].srcW, 1588);
+    assert.equal(slices[0].srcH + slices[1].srcH, 3000);
+    // Verify aspect ratio preserved: widthMm / heightMm === srcW / srcH
+    const ratioPx = slices[0].srcW / slices[0].srcH;
+    const ratioMm = slices[0].widthMm / slices[0].heightMm;
+    assert.ok(Math.abs(ratioPx - ratioMm) < 0.0001);
+
+    // Content on the far right (RTL side, x = 1400 > 200) must NOT be misclassified as blank
+    const w = 1588;
+    const h = 400;
+    const buf = new Uint8ClampedArray(w * h * 4).fill(255);
+    for (let y = 10; y < 300; y++) {
+        for (let x = 1200; x < 1550; x++) {
+            const idx = (y * w + x) * 4;
+            buf[idx] = 20;
+            buf[idx + 1] = 20;
+            buf[idx + 2] = 20;
+            buf[idx + 3] = 255;
+        }
+    }
+    const nonBlankRtlCanvas = {
+        width: w,
+        height: h,
+        getContext: () => ({ getImageData: () => ({ data: buf }) })
+    };
+    assert.equal(builder.isCanvasSliceBlank(nonBlankRtlCanvas), false);
+
+    const allWhiteCanvas = {
+        width: 400,
+        height: 400,
+        getContext: () => ({ getImageData: () => ({ data: new Uint8ClampedArray(400 * 400 * 4).fill(255) }) })
+    };
+    assert.equal(builder.isCanvasSliceBlank(allWhiteCanvas), true);
+});
+
+

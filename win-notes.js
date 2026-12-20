@@ -1470,37 +1470,26 @@
             }
         }
 
-        async function exportNotesCollectionAsPDF(targetNotes, opts) {
+        async function runExactSheetPdfExport(sheetEl, opts) {
             const options = opts || {};
-            const list = (Array.isArray(targetNotes) ? targetNotes : [targetNotes])
-                .filter(Boolean)
-                .map(normalizeNoteWithUtils);
-            if (!list.length) {
-                showToast('لا توجد ملاحظات لتصديرها', true);
-                return;
-            }
-            // Exit any active selection/press/drag before flushing
-            if (typeof window.cancelActiveNoteDrag === 'function') window.cancelActiveNoteDrag();
-            setSelectedGraphId(null);
-            updateCurrentNoteContent();
-
-            const docTitle = String(options.title || (list.length > 1 ? 'مجموعة ملاحظات مرساة طالب' : (list[0].title || 'مستند'))).trim();
+            const docTitle = String(options.title || 'مستند').trim();
             const safeName = `${docTitle.replace(/[\\/:*?"<>|]/g, '_') || 'document'}.pdf`;
-            const retryFn = () => exportNotesCollectionAsPDF(targetNotes, options);
+            const retryFn = () => runExactSheetPdfExport(sheetEl, options);
 
             setPdfExportStatus('loading', '⏳ جاري إنشاء ملف PDF مباشرةً (تنزيل فوري)...');
             showToast('جاري تجهيز ملف PDF...');
 
             try {
-                const builder = window.DirectPdfBuilder;
-                if (!builder || typeof builder.exportNotesToPdf !== 'function') {
-                    throw new Error('أداة إنشاء PDF المباشر غير متاحة');
+                const exportFn = (typeof window.exportExactSheetToPdf === 'function')
+                    ? window.exportExactSheetToPdf
+                    : (window.DirectPdfBuilder && window.DirectPdfBuilder.exportExactSheetToPdf);
+                if (typeof exportFn !== 'function') {
+                    throw new Error('أداة تصدير PDF (exportExactSheetToPdf) غير متاحة');
                 }
 
-                const result = await builder.exportNotesToPdf(list, {
+                const result = await exportFn(sheetEl, {
                     title: docTitle,
-                    filename: safeName,
-                    pageBreakBetweenNotes: Boolean(options.pageBreakBetweenNotes)
+                    filename: safeName
                 });
 
                 const failedCount = (result && result.imgStats && result.imgStats.failed) || 0;
@@ -1518,6 +1507,7 @@
                         if (cur && cur.classList.contains('is-success')) setPdfExportStatus('hidden');
                     }, 5000);
                 }
+                return result;
             } catch (err) {
                 console.error('[exportNotesCollectionAsPDF] PDF export failed:', err);
                 const msg = (err && err.message) ? err.message : 'تعذر إنشاء ملف PDF';
@@ -1528,7 +1518,65 @@
             }
         }
 
+        async function exportNotesCollectionAsPDF(targetNotes, opts) {
+            const options = opts || {};
+            const list = (Array.isArray(targetNotes) ? targetNotes : [targetNotes])
+                .filter(Boolean)
+                .map(normalizeNoteWithUtils);
+            if (!list.length) {
+                showToast('لا توجد ملاحظات لتصديرها', true);
+                return;
+            }
+            if (typeof window.cancelActiveNoteDrag === 'function') window.cancelActiveNoteDrag();
+            setSelectedGraphId(null);
+            updateCurrentNoteContent();
+
+            const docTitle = String(options.title || (list.length > 1 ? 'مجموعة ملاحظات مرساة طالب' : (list[0].title || 'مستند'))).trim();
+
+            // Single active note -> snapshot the exact live #notePageSheet DOM verbatim
+            if (list.length === 1 && list[0].id === activeNoteId) {
+                const liveSheet = document.getElementById('notePageSheet');
+                if (liveSheet) {
+                    return runExactSheetPdfExport(liveSheet, { title: docTitle });
+                }
+            }
+
+            // Multi-note export -> mount each note's exact HTML verbatim inside a temporary RTL sheet and snapshot
+            const tempSheet = document.createElement('div');
+            tempSheet.className = 'note-page-sheet';
+            tempSheet.setAttribute('dir', 'rtl');
+            tempSheet.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;background:#ffffff;color:#0f172a;direction:rtl;overflow:visible;';
+            list.forEach((n, idx) => {
+                const article = document.createElement('article');
+                article.setAttribute('dir', 'rtl');
+                article.style.cssText = idx > 0 ? 'margin-top:24px;padding-top:16px;border-top:1px solid #e2e8f0;' : '';
+                if (list.length > 1) {
+                    const h = document.createElement('h2');
+                    h.textContent = `${idx + 1}. ${n.title || 'مستند بدون عنوان'}`;
+                    h.style.cssText = 'margin:0 0 10px;color:#1e3a8a;font-size:18px;';
+                    article.appendChild(h);
+                }
+                const body = document.createElement('div');
+                body.className = 'word-editor-surface';
+                body.setAttribute('dir', 'rtl');
+                const safeBody = (n.htmlContent && n.htmlContent.trim())
+                    ? ((window.Platform && typeof window.Platform.sanitize === 'function') ? window.Platform.sanitize(n.htmlContent) : n.htmlContent)
+                    : (n.content ? n.content.split('\n').map(l => l.trim() ? `<p>${escapeHtml(l)}</p>` : '<p><br></p>').join('') : '<p>(مستند فارغ)</p>');
+                body.innerHTML = safeBody;
+                article.appendChild(body);
+                tempSheet.appendChild(article);
+            });
+            document.body.appendChild(tempSheet);
+            try {
+                return await runExactSheetPdfExport(tempSheet, { title: docTitle });
+            } finally {
+                if (tempSheet.parentNode) tempSheet.parentNode.removeChild(tempSheet);
+            }
+        }
+
         async function exportNoteAsPDF() {
+            if (typeof window.cancelActiveNoteDrag === 'function') window.cancelActiveNoteDrag();
+            setSelectedGraphId(null);
             updateCurrentNoteContent();
             const note = notesList.find(n => n.id === activeNoteId) || notesList[0];
             if (!note) {
@@ -1536,8 +1584,11 @@
                 return;
             }
             const title = (document.getElementById('activeNoteTitle')?.value || note.title || 'مستند').trim();
-            const liveNote = { ...note, title, htmlContent: getCleanEditorHtmlForExport(), content: getEditorPlainText() };
-            return exportNotesCollectionAsPDF([liveNote], { title, pageBreakBetweenNotes: false });
+            const sheetEl = document.getElementById('notePageSheet');
+            if (!sheetEl) {
+                return exportNotesCollectionAsPDF([note], { title });
+            }
+            return runExactSheetPdfExport(sheetEl, { title });
         }
 
         async function exportAllNotesAsPDF() {
@@ -1548,8 +1599,7 @@
             }
             const ordered = [...notesList].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
             return exportNotesCollectionAsPDF(ordered, {
-                title: 'ملاحظات مرساة طالب الكاملة',
-                pageBreakBetweenNotes: false
+                title: 'ملاحظات مرساة طالب الكاملة'
             });
         }
         window.exportNoteAsPDF = exportNoteAsPDF;
