@@ -89,6 +89,75 @@
         const publishProjectBtn = document.getElementById('i2vPublishProjectBtn');
         const slideCountBadge = document.getElementById('i2vSlideCountBadge');
         const totalDurationBadge = document.getElementById('i2vTotalDurationBadge');
+        const slideRailBadge = document.getElementById('i2vSlideRailBadge');
+        const emptyOverlay = document.getElementById('i2vEmptyOverlay');
+        const drawerBackdrop = document.getElementById('i2vDrawerBackdrop');
+        const drawerEl = document.getElementById('i2vDrawer');
+        const drawerTitleEl = document.getElementById('i2vDrawerTitle');
+        const drawerCloseBtn = document.getElementById('i2vDrawerCloseBtn');
+        const drawerRailBtns = Array.from(document.querySelectorAll('#subtab-img2vid .i2v-rail-btn[data-i2v-drawer]'));
+        const drawerPanes = Array.from(document.querySelectorAll('#subtab-img2vid .i2v-drawer-pane[data-i2v-pane]'));
+
+        const DRAWER_TITLES = {
+          images: 'الصور والشرائح',
+          text: 'النصوص والمقدمة',
+          style: 'الألوان والحركة والأبعاد',
+          audio: 'الصوت والموسيقى'
+        };
+        let activeDrawerKey = null;
+
+        function closeI2vDrawer() {
+          activeDrawerKey = null;
+          if (drawerEl) drawerEl.classList.add('hidden');
+          if (drawerBackdrop) {
+            drawerBackdrop.classList.remove('is-open');
+            drawerBackdrop.setAttribute('aria-hidden', 'true');
+          }
+          drawerRailBtns.forEach((btn) => {
+            btn.classList.remove('is-active');
+            btn.setAttribute('aria-expanded', 'false');
+          });
+        }
+
+        function openI2vDrawer(paneKey) {
+          if (!paneKey || !drawerEl) return;
+          if (activeDrawerKey === paneKey) {
+            closeI2vDrawer();
+            return;
+          }
+          activeDrawerKey = paneKey;
+          drawerEl.classList.remove('hidden');
+          if (drawerBackdrop) {
+            drawerBackdrop.classList.add('is-open');
+            drawerBackdrop.setAttribute('aria-hidden', 'false');
+          }
+          if (drawerTitleEl && DRAWER_TITLES[paneKey]) {
+            drawerTitleEl.textContent = DRAWER_TITLES[paneKey];
+          }
+          drawerPanes.forEach((pane) => {
+            pane.classList.toggle('hidden', pane.dataset.i2vPane !== paneKey);
+          });
+          drawerRailBtns.forEach((btn) => {
+            const isActive = btn.dataset.i2vDrawer === paneKey;
+            btn.classList.toggle('is-active', isActive);
+            btn.setAttribute('aria-expanded', isActive ? 'true' : 'false');
+          });
+        }
+
+        drawerRailBtns.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            openI2vDrawer(btn.dataset.i2vDrawer);
+          });
+        });
+        if (emptyOverlay) {
+          emptyOverlay.addEventListener('click', () => openI2vDrawer('images'));
+        }
+        if (drawerCloseBtn) {
+          drawerCloseBtn.addEventListener('click', closeI2vDrawer);
+        }
+        if (drawerBackdrop) {
+          drawerBackdrop.addEventListener('click', closeI2vDrawer);
+        }
 
         if (!canvas || !slideListEl) return;
         const ctx = canvas.getContext('2d');
@@ -110,6 +179,13 @@
         const progressWrap = document.getElementById('i2vProgressWrap');
         const progressStageEl = document.getElementById('i2vProgressStage');
         const progressPctEl = document.getElementById('i2vProgressPercent');
+
+        function syncEmptyOverlay() {
+          if (!emptyOverlay) return;
+          const hasResult = !!(resultBox && resultBox.classList.contains('active'));
+          const shouldHide = slides.length > 0 || hasResult;
+          emptyOverlay.classList.toggle('hidden', shouldHide);
+        }
 
         function setStatus(msg) {
           if (statusEl) statusEl.textContent = msg;
@@ -202,7 +278,11 @@
                 formattedDuration: getTotalDurationSec().toFixed(1)
               };
           if (slideCountBadge) slideCountBadge.textContent = `عدد الصور: ${est.count}`;
-          if (totalDurationBadge) totalDurationBadge.textContent = `المدة التقديرية: ${est.formattedDuration} ثانية`;
+          if (totalDurationBadge) totalDurationBadge.textContent = `${est.formattedDuration} ث`;
+          if (slideRailBadge) {
+            slideRailBadge.textContent = String(est.count);
+            slideRailBadge.classList.toggle('hidden', est.count <= 0);
+          }
         }
 
         function getQualityPreset() {
@@ -246,11 +326,6 @@
           ctx.save();
           ctx.fillStyle = '#0f172a';
           ctx.fillRect(0, 0, canvas.width, canvas.height);
-          ctx.fillStyle = '#94a3b8';
-          ctx.font = `bold ${Math.round(canvas.width * 0.025)}px Tahoma, Arial, sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('شاشة معاينة الفيديو — أضف صوراً للبدء', canvas.width / 2, canvas.height / 2);
           ctx.restore();
         }
 
@@ -426,6 +501,7 @@
         }
 
         function renderPreviewStill() {
+          syncEmptyOverlay();
           if (isRunning) return;
           if (!slides.length) {
             drawIdleCanvas();
@@ -454,6 +530,7 @@
           }
           if (downloadLink) downloadLink.removeAttribute('href');
           if (resultBox) resultBox.classList.remove('active');
+          syncEmptyOverlay();
         }
 
         function moveSlide(fromIdx, toIdx) {
@@ -484,8 +561,9 @@
 
         function renderSlides() {
           updateSummaryBadges();
+          syncEmptyOverlay();
           if (!slides.length) {
-            slideListEl.innerHTML = '<div class="slide-sub" style="text-align:center; padding: 14px;">لا توجد صور مضافة بعد. أضف صوراً ليتم استخدامها في الفيديو.</div>';
+            slideListEl.innerHTML = '<div class="slide-sub" style="text-align:center; padding: 14px;">أضف صوراً للبدء.</div>';
             return;
           }
 
@@ -731,10 +809,16 @@
         function setControlsBusy(busy) {
           isRunning = busy;
           if (previewBtn) previewBtn.disabled = busy;
-          if (generateBtn) generateBtn.disabled = busy;
+          if (generateBtn) {
+            generateBtn.disabled = busy;
+            generateBtn.classList.toggle('hidden', busy);
+          }
           if (sampleBtn) sampleBtn.disabled = busy;
           if (clearBtn) clearBtn.disabled = busy;
-          if (stopBtn) stopBtn.disabled = !busy;
+          if (stopBtn) {
+            stopBtn.disabled = !busy;
+            stopBtn.classList.toggle('hidden', !busy);
+          }
         }
 
         function stopActiveProcess() {
@@ -817,8 +901,10 @@
           if (isRunning) return;
           if (!slides.length) {
             setStatus('أضف صوراً أولاً لبدء المعاينة.');
+            openI2vDrawer('images');
             return;
           }
+          closeI2vDrawer();
           cancelFlag = false;
           setControlsBusy(true);
           updateCanvasDimensions();
@@ -907,6 +993,7 @@
           if (!slides.length) {
             const msg = 'أضف صوراً أولاً لبدء توليد الفيديو.';
             setStatus(msg);
+            openI2vDrawer('images');
             if (typeof window.showToast === 'function') window.showToast(msg, true);
             return;
           }
@@ -917,6 +1004,7 @@
             return;
           }
 
+          closeI2vDrawer();
           cancelFlag = false;
           setControlsBusy(true);
           updateCanvasDimensions();
@@ -1020,10 +1108,11 @@
                 resultBox.classList.add('active');
                 try { resultBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) {}
               }
+              syncEmptyOverlay();
               const doneState = formatVideoProgress('done', 100, slides.length, slides.length);
               setProgress(100, doneState.stageText, false);
               const sizeMb = (blob.size / (1024 * 1024)).toFixed(2);
-              setStatus(`تم توليد الفيديو بنجاح (${sizeMb} MB)! اضغط "▶️ تشغيل الفيديو" أو "⬇️ تحميل الفيديو".`);
+              setStatus(`تم توليد الفيديو بنجاح (${sizeMb} MB).`);
             };
 
             activeRecorder.start(250);
@@ -1185,9 +1274,12 @@
             }
 
             isPublishingVideoProject = true;
-            const origBtnText = publishProjectBtn.textContent;
+            const origBtnHtml = publishProjectBtn.innerHTML;
+            const origBtnTitle = publishProjectBtn.getAttribute('title') || 'نشر في مشاركة المشاريع';
             publishProjectBtn.disabled = true;
-            publishProjectBtn.textContent = '⏳ جاري رفع ونشر الفيديو...';
+            publishProjectBtn.setAttribute('aria-label', 'جاري رفع ونشر الفيديو');
+            publishProjectBtn.setAttribute('title', 'جاري رفع ونشر الفيديو...');
+            publishProjectBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke-dasharray="28 18"/></svg>';
             setStatus('جاري رفع الفيديو وإعداده للنشر في مشاركة المشاريع...');
 
             try {
@@ -1334,7 +1426,9 @@
             } finally {
               isPublishingVideoProject = false;
               publishProjectBtn.disabled = false;
-              publishProjectBtn.textContent = origBtnText;
+              publishProjectBtn.innerHTML = origBtnHtml;
+              publishProjectBtn.setAttribute('aria-label', origBtnTitle);
+              publishProjectBtn.setAttribute('title', origBtnTitle);
             }
           });
         }
@@ -1415,6 +1509,23 @@
           });
         }
 
+        function setPlayResultButtonState(mode) {
+          if (!playResultBtn) return;
+          if (mode === 'pause') {
+            playResultBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/></svg>';
+            playResultBtn.setAttribute('aria-label', 'إيقاف مؤقت');
+            playResultBtn.setAttribute('title', 'إيقاف مؤقت');
+          } else if (mode === 'replay') {
+            playResultBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>';
+            playResultBtn.setAttribute('aria-label', 'إعادة التشغيل');
+            playResultBtn.setAttribute('title', 'إعادة التشغيل');
+          } else {
+            playResultBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>';
+            playResultBtn.setAttribute('aria-label', 'تشغيل الفيديو');
+            playResultBtn.setAttribute('title', 'تشغيل الفيديو');
+          }
+        }
+
         if (playResultBtn && resultVideo) {
           playResultBtn.addEventListener('click', async () => {
             if (!currentGeneratedUrl && !resultVideo.src) {
@@ -1426,25 +1537,25 @@
                 resultVideo.muted = false;
                 if (resultVideo.ended) resultVideo.currentTime = 0;
                 await resultVideo.play();
-                playResultBtn.textContent = '⏸️ إيقاف مؤقت';
+                setPlayResultButtonState('pause');
               } else {
                 resultVideo.pause();
-                playResultBtn.textContent = '▶️ تشغيل الفيديو';
+                setPlayResultButtonState('play');
               }
             } catch (_) {
               try {
                 resultVideo.muted = true;
                 await resultVideo.play();
-                playResultBtn.textContent = '⏸️ إيقاف مؤقت';
+                setPlayResultButtonState('pause');
                 setStatus('تم تشغيل الفيديو (صامت) — يمكنك رفع الصوت من شريط المشغل.');
               } catch (_2) {
-                setStatus('تعذر تشغيل الفيديو داخل المتصفح؛ يمكنك تحميله مباشرة من زر "تحميل الفيديو".');
+                setStatus('تعذر تشغيل الفيديو داخل المتصفح؛ يمكنك تحميله مباشرة من زر التحميل.');
               }
             }
           });
-          resultVideo.addEventListener('play', () => { playResultBtn.textContent = '⏸️ إيقاف مؤقت'; });
-          resultVideo.addEventListener('pause', () => { playResultBtn.textContent = '▶️ تشغيل الفيديو'; });
-          resultVideo.addEventListener('ended', () => { playResultBtn.textContent = '▶️ إعادة التشغيل'; });
+          resultVideo.addEventListener('play', () => setPlayResultButtonState('pause'));
+          resultVideo.addEventListener('pause', () => setPlayResultButtonState('play'));
+          resultVideo.addEventListener('ended', () => setPlayResultButtonState('replay'));
         }
 
         // Reactive live controls
@@ -1754,7 +1865,7 @@
             clearInterval(aiTicker);
             if (nvidiaAiBtn) {
               nvidiaAiBtn.disabled = false;
-              nvidiaAiBtn.innerHTML = origBtnHtml || '<span class="i2v-ai-icon">✨</span><span>تحسين بـ NVIDIA AI</span>';
+              nvidiaAiBtn.innerHTML = origBtnHtml || '✨ تحسين ذكي';
             }
           }
         }
@@ -1773,7 +1884,9 @@
         if (stopBtn) stopBtn.addEventListener('click', stopActiveProcess);
 
         document.addEventListener('keydown', (e) => {
-          if (e.key === 'Escape' && isRunning) stopActiveProcess();
+          if (e.key !== 'Escape') return;
+          if (isRunning) stopActiveProcess();
+          else if (activeDrawerKey) closeI2vDrawer();
         });
 
         window.getSlides = function () { return slides.slice(); };
@@ -1782,7 +1895,10 @@
         window.i2vReverseSlides = reverseSlidesOrder;
         window.i2vApplyPresetDuration = applyPresetDuration;
         window.i2vTriggerNvidiaAiAssist = triggerNvidiaAiAssist;
+        window.i2vOpenDrawer = openI2vDrawer;
+        window.i2vCloseDrawer = closeI2vDrawer;
 
         updateCanvasDimensions();
         updateSummaryBadges();
+        syncEmptyOverlay();
       })();

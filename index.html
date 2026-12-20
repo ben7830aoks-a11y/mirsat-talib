@@ -29,7 +29,7 @@
     <script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/highlight.min.js"></script>
     <link rel="stylesheet" href="theme-layout.css?v=2">
     <link rel="stylesheet" href="windows-core.css">
-    <link rel="stylesheet" href="window-img2vid.css">
+    <link rel="stylesheet" href="window-img2vid.css?v=2">
     <link rel="stylesheet" href="app-hub-styles.css?v=3">
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="styles_1.css?v=10">
@@ -764,221 +764,281 @@
                     </div>
                 </div>
 
-                <!-- تحويل صور إلى فيديوهات -->
+                <!-- تحويل صور إلى فيديوهات (Workbench) -->
                 <div id="subtab-img2vid" class="subtab-content hidden">
-                    <div class="project-builder-hub" id="project-builder-section">
-                        <div class="hub-top">
-                            <div class="hub-title-wrap">
-                                <h1>بناء مشاريع</h1>
-                                <p>مساحة إنجاز المشاريع الطلابية والعروض المرئية المتكاملة.</p>
+                    <section id="images-to-video-section" class="i2v-workbench" aria-label="تحويل صور إلى فيديوهات">
+                        <!-- Right Rail (RTL start): Input & Customization (icon-only) -->
+                        <aside class="i2v-rail i2v-rail-inputs" aria-label="أدوات الإدخال والتخصيص">
+                            <button type="button" class="i2v-rail-btn" data-i2v-drawer="images" aria-label="الصور والشرائح" title="الصور والشرائح" aria-expanded="false" aria-controls="i2vDrawer">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                                <span id="i2vSlideRailBadge" class="i2v-rail-count hidden">0</span>
+                            </button>
+                            <button type="button" class="i2v-rail-btn" data-i2v-drawer="text" aria-label="النصوص والمقدمة" title="النصوص والمقدمة" aria-expanded="false" aria-controls="i2vDrawer">
+                                <span class="i2v-rail-glyph" aria-hidden="true">Aa</span>
+                            </button>
+                            <button type="button" class="i2v-rail-btn" data-i2v-drawer="style" aria-label="الألوان والحركة والأبعاد" title="الألوان والحركة والأبعاد" aria-expanded="false" aria-controls="i2vDrawer">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20c1.4 0 2.2-.9 2.2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4a4.4 4.4 0 0 0 4.4-4.4C22 6 17.5 2 12 2z"/><circle cx="7.5" cy="11.5" r="1.2"/><circle cx="10.5" cy="7.5" r="1.2"/><circle cx="15" cy="7.8" r="1.2"/></svg>
+                            </button>
+                            <button type="button" class="i2v-rail-btn" data-i2v-drawer="audio" aria-label="الصوت والموسيقى" title="الصوت والموسيقى" aria-expanded="false" aria-controls="i2vDrawer">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                            </button>
+                        </aside>
+
+                        <!-- Center Stage: Preview & Result Priority -->
+                        <div class="i2v-stage-column">
+                            <div class="i2v-stage-header">
+                                <h3 class="i2v-stage-title">المعاينة والنتيجة</h3>
                             </div>
-                            <div class="hub-tabs" role="tablist" aria-label="أقسام بناء المشاريع">
-                                <button type="button" class="hub-tab-btn active" id="hubTabAllBtn" role="tab" aria-selected="true">عرض الكل</button>
-                                <button type="button" class="hub-tab-btn" id="hubTabImg2VidBtn" role="tab" aria-selected="false">تحويل صور إلى فيديوهات</button>
-                                <button type="button" class="hub-tab-btn" id="hubTabGuideBtn" role="tab" aria-selected="false">دليل الستوديو</button>
+
+                            <div class="i2v-stage-viewport">
+                                <div class="stage-box" id="i2vStageBox">
+                                    <canvas id="i2vCanvas" width="1280" height="720"></canvas>
+                                </div>
+                                <button type="button" id="i2vEmptyOverlay" class="i2v-empty-overlay" aria-label="أضف صوراً للبدء">
+                                    <span class="i2v-empty-icon" aria-hidden="true">
+                                        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                                    </span>
+                                    <span class="i2v-empty-hint">أضف صوراً للبدء</span>
+                                </button>
+                            </div>
+
+                            <div class="result-box" id="i2vResultBox">
+                                <video id="i2vResultVideo" controls playsinline preload="auto" muted></video>
+                                <div class="result-actions-bar">
+                                    <button type="button" class="i2v-res-icon-btn is-play" id="i2vPlayResultBtn" aria-label="تشغيل الفيديو" title="تشغيل الفيديو">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                                    </button>
+                                    <a id="i2vDownloadLink" class="i2v-res-icon-btn is-download" download="project-video.webm" aria-label="تحميل الفيديو" title="تحميل الفيديو">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    </a>
+                                    <button type="button" class="i2v-res-icon-btn is-danger" id="i2vDeleteResultInlineBtn" aria-label="حذف الفيديو" title="حذف الفيديو">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+                                    </button>
+                                    <button type="button" class="i2v-res-icon-btn" id="i2vSendToNoteBtn" aria-label="إرسال إلى دفتر الملاحظات" title="إرسال إلى دفتر الملاحظات">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                                    </button>
+                                    <button type="button" class="i2v-res-icon-btn is-publish" id="i2vPublishProjectBtn" aria-label="نشر في مشاركة المشاريع" title="نشر في مشاركة المشاريع">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                                    </button>
+                                </div>
                             </div>
                         </div>
 
-                        <div class="hub-overview-card" id="hubGuideBox">
-                            <div class="hub-guide-headline">
-                                <span class="hub-guide-badge">🎬 ستوديو تحويل الصور</span>
-                                <span>إنتاج عروض وفيديوهات تفاعلية من صورك مع تحكم بالحركة والصوت والذكاء الاصطناعي.</span>
+                        <!-- Left Rail (RTL end): Controls & Compact Progress (icon-only) -->
+                        <aside class="i2v-rail i2v-rail-controls" aria-label="التحكم والتوليد">
+                            <button type="button" class="i2v-rail-btn is-primary" id="i2vGenerateBtn" aria-label="توليد الفيديو" title="توليد الفيديو">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>
+                            </button>
+                            <button type="button" class="i2v-rail-btn is-stop hidden" id="i2vStopBtn" disabled aria-label="إيقاف" title="إيقاف">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg>
+                            </button>
+                            <button type="button" class="i2v-rail-btn" id="i2vPreviewBtn" aria-label="معاينة مباشرة" title="معاينة مباشرة">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                            </button>
+                            <button type="button" class="i2v-rail-btn is-danger-outline" id="i2vClearVideoBtn" aria-label="تفريغ النتيجة" title="تفريغ النتيجة">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+                            </button>
+                            <span class="i2v-rail-divider" aria-hidden="true"></span>
+                            <div class="i2v-rail-progress">
+                                <span id="i2vProgressPercent" class="i2v-progress-pct" dir="ltr">0%</span>
+                                <div class="progress-wrap" id="i2vProgressWrap" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0%">
+                                    <div class="progress-bar" id="i2vProgressBar"></div>
+                                </div>
                             </div>
-                            <div class="hub-tools-bar" aria-label="أدوات بناء المشاريع">
-                                <span class="hub-tool-pill">حساب المعدل والرسوم البيانية</span>
-                                <span class="hub-tool-pill">محرر المستندات</span>
-                                <span class="hub-tool-pill">المهام وبومودورو</span>
-                                <span class="hub-tool-pill">تحويل صور إلى فيديوهات</span>
-                            </div>
-                        </div>
-                    </div>
+                            <span id="i2vStatus" class="i2v-sr-only" aria-live="polite"></span>
+                        </aside>
 
-                    <section id="images-to-video-section" class="img2vid-module" aria-label="تحويل صور إلى فيديوهات">
-                        <div class="img2vid-header">
-                            <div class="i2v-header-text">
-                                <h2>تحويل صور إلى فيديوهات</h2>
-                                <p>حوّل صور مشروعك أو شرائح الشرح إلى فيديو عالي الدقة مباشرة في المتصفح مع صوت وحركات سلسة.</p>
+                        <!-- Floating Drawer Backdrop & Popover / Bottom Sheet -->
+                        <div id="i2vDrawerBackdrop" class="i2v-drawer-backdrop" aria-hidden="true"></div>
+                        <div id="i2vDrawer" class="i2v-drawer hidden" role="dialog" aria-modal="false" aria-labelledby="i2vDrawerTitle">
+                            <div class="i2v-drawer-head">
+                                <h4 id="i2vDrawerTitle" class="i2v-drawer-title">الصور والشرائح</h4>
+                                <button type="button" id="i2vDrawerCloseBtn" class="i2v-drawer-close" aria-label="إغلاق اللوحة" title="إغلاق">✕</button>
                             </div>
-                            <div class="btn-row i2v-header-actions" style="margin-top: 0;">
-                                <button type="button" class="btn btn-secondary i2v-header-wipe-btn" id="i2vClearBtn" title="تفريغ جميع الشرائح والبدء من جديد">🗑️ مسح الكل</button>
-                            </div>
-                        </div>
-
-                        <div class="img2vid-grid">
-                            <div class="panel i2v-panel-settings">
-                                <div class="i2v-panel-heading-row">
-                                    <h3>1. الصور والتحكم الذكي</h3>
-                                    <div class="i2v-tips-strip" role="note" aria-label="إرشادات سريعة">
-                                        <span class="i2v-chip-hint" title="اسحب الصور بالماوس أو اللمس لإعادة الترتيب">🖐️ سحب وإفلات</span>
-                                        <span class="i2v-chip-hint" title="المعالجة والتسجيل تتم داخل المتصفح بأمان محلي">🔒 خصوصية تامة</span>
+                            <div class="i2v-drawer-body">
+                                <!-- Pane 1: Images -->
+                                <div class="i2v-drawer-pane" data-i2v-pane="images">
+                                    <div class="dropzone" id="i2vDropzone" role="button" tabindex="0" aria-label="رفع الصور">
+                                        <strong>🖼️ اختر صوراً أو اسحبها هنا</strong>
+                                        <span>PNG, JPG, WEBP</span>
+                                        <input type="file" id="i2vFileInput" accept="image/*" multiple hidden />
                                     </div>
-                                </div>
 
-                                <div class="dropzone" id="i2vDropzone" role="button" tabindex="0" aria-label="رفع الصور">
-                                    <strong>🖼️ اختر صوراً أو اسحبها هنا</strong>
-                                    <span>يدعم PNG, JPG, WEBP — تُستخدم صورك فقط دون أي إضافات خارجية</span>
-                                    <input type="file" id="i2vFileInput" accept="image/*" multiple hidden />
-                                </div>
+                                    <div class="i2v-quick-toolbar" id="i2vQuickToolbar" aria-label="شريط التحكم السريع بالشرائح">
+                                        <div class="i2v-quick-actions-group">
+                                            <button type="button" class="i2v-quick-btn" id="i2vReverseOrderBtn" title="عكس ترتيب الشرائح" aria-label="عكس ترتيب الشرائح">🔄</button>
+                                            <div class="i2v-preset-durations" role="group" aria-label="مدة موحدة للشرائح">
+                                                <button type="button" class="i2v-dur-preset-chip" data-sec="1.5" title="1.5 ثانية لكل شريحة">1.5ث</button>
+                                                <button type="button" class="i2v-dur-preset-chip active" data-sec="2.5" title="2.5 ثانية لكل شريحة">2.5ث</button>
+                                                <button type="button" class="i2v-dur-preset-chip" data-sec="4.0" title="4.0 ثوانٍ لكل شريحة">4.0ث</button>
+                                            </div>
+                                        </div>
+                                        <button type="button" class="i2v-ai-assist-btn" id="i2vNvidiaAiBtn" title="تحسين بـ NVIDIA AI">✨ تحسين ذكي</button>
+                                    </div>
 
-                                <!-- شريط التحكم السريع بالشرائح والذكاء الاصطناعي -->
-                                <div class="i2v-quick-toolbar" id="i2vQuickToolbar" aria-label="شريط التحكم السريع بالشرائح">
-                                    <div class="i2v-quick-actions-group">
-                                        <button type="button" class="i2v-quick-btn" id="i2vReverseOrderBtn" title="عكس ترتيب الشرائح بالكامل (من الأول للأخير أو العكس)">
-                                            <span aria-hidden="true">🔄</span>
-                                            <span>عكس الترتيب</span>
-                                        </button>
-                                        <div class="i2v-preset-durations" role="group" aria-label="تطبيق مدة موحدة للشرائح">
-                                            <span class="i2v-preset-label" title="تطبيق مدة موحدة على جميع الصور">⏱️ المدة:</span>
-                                            <button type="button" class="i2v-dur-preset-chip" data-sec="1.5" title="تطبيق 1.5 ثانية لكل شريحة (سريع)">1.5ث</button>
-                                            <button type="button" class="i2v-dur-preset-chip active" data-sec="2.5" title="تطبيق 2.5 ثانية لكل شريحة (متوازن)">2.5ث</button>
-                                            <button type="button" class="i2v-dur-preset-chip" data-sec="4.0" title="تطبيق 4.0 ثوانٍ لكل شريحة (شرح متمهل)">4.0ث</button>
+                                    <div class="i2v-ai-progress-box hidden" id="i2vAiProgressBox" aria-live="polite">
+                                        <div class="i2v-ai-progress-head">
+                                            <span id="i2vAiProgressLabel">جاري التحليل بالذكاء الاصطناعي...</span>
+                                            <span id="i2vAiProgressPct" dir="ltr">0%</span>
+                                        </div>
+                                        <div class="i2v-ai-progress-track">
+                                            <div class="i2v-ai-progress-fill" id="i2vAiProgressBar"></div>
                                         </div>
                                     </div>
-                                    <div class="i2v-ai-action-wrap">
-                                        <button type="button" class="i2v-ai-assist-btn" id="i2vNvidiaAiBtn" title="تحسين وتوليد نصوص وحركات المشروع بواسطة NVIDIA NIM (Nemotron)">
-                                            <span class="i2v-ai-icon" aria-hidden="true">✨</span>
-                                            <span class="i2v-ai-label">تحسين بـ NVIDIA AI</span>
-                                        </button>
-                                    </div>
-                                </div>
 
-                                <!-- مؤشر تقدم التحسين الذكي NVIDIA AI -->
-                                <div class="i2v-ai-progress-box hidden" id="i2vAiProgressBox" aria-live="polite">
-                                    <div class="i2v-ai-progress-head">
-                                        <span id="i2vAiProgressLabel">جاري التحليل بالذكاء الاصطناعي...</span>
-                                        <span id="i2vAiProgressPct" class="i2v-progress-pct" dir="ltr">0%</span>
-                                    </div>
-                                    <div class="i2v-ai-progress-track">
-                                        <div class="i2v-ai-progress-fill" id="i2vAiProgressBar"></div>
-                                    </div>
-                                </div>
-
-                                <!-- بطاقة ملخص واقتراحات الذكاء الاصطناعي -->
-                                <div class="i2v-ai-banner hidden" id="i2vAiBanner" aria-live="polite">
-                                    <div class="i2v-ai-banner-header">
-                                        <div class="i2v-ai-banner-title">
+                                    <div class="i2v-ai-banner hidden" id="i2vAiBanner" aria-live="polite">
+                                        <div class="i2v-ai-banner-header">
                                             <span class="i2v-ai-badge">NVIDIA NIM</span>
-                                            <span id="i2vAiBannerHeading">اقتراحات الذكاء الاصطناعي للمشروع</span>
+                                            <button type="button" class="i2v-ai-banner-close" id="i2vAiBannerClose" title="إغلاق">✕</button>
                                         </div>
-                                        <button type="button" class="i2v-ai-banner-close" id="i2vAiBannerClose" title="إغلاق التنبيه">✕</button>
+                                        <p class="i2v-ai-banner-summary" id="i2vAiBannerSummary"></p>
                                     </div>
-                                    <p class="i2v-ai-banner-summary" id="i2vAiBannerSummary"></p>
+
+                                    <div class="slide-list" id="i2vSlideList" aria-live="polite">
+                                        <div class="slide-sub" style="text-align:center; padding: 12px;">أضف صوراً للبدء.</div>
+                                    </div>
+
+                                    <div class="summary-bar" id="i2vSummaryBar">
+                                        <span id="i2vSlideCountBadge">عدد الصور: 0</span>
+                                        <span id="i2vTotalDurationBadge">0.0 ث</span>
+                                    </div>
+
+                                    <button type="button" class="i2v-drawer-wipe-btn" id="i2vClearBtn" title="تفريغ جميع الشرائح">🗑️ مسح جميع الصور</button>
                                 </div>
 
-                                <div class="slide-list" id="i2vSlideList" aria-live="polite">
-                                    <div class="slide-sub" style="text-align:center; padding: 14px;">لا توجد صور مضافة بعد. أضف صورك ليتم استخدامها فقط في الفيديو.</div>
-                                </div>
-
-                                <div class="summary-bar" id="i2vSummaryBar">
-                                    <span id="i2vSlideCountBadge">عدد الصور: 0</span>
-                                    <span id="i2vTotalDurationBadge">المدة التقديرية: 0.0 ثانية</span>
-                                </div>
-
-                                <!-- المجموعة 1: الحركة والانتقالات -->
-                                <section class="i2v-settings-group" aria-labelledby="i2vGroupMotionTitle">
-                                    <div class="i2v-group-header">
-                                        <h4 id="i2vGroupMotionTitle">🎞️ الحركة والانتقالات</h4>
-                                        <span>مدة العرض، حركة الصور، ونمط الانتقال</span>
+                                <!-- Pane 2: Text & Intro -->
+                                <div class="i2v-drawer-pane hidden" data-i2v-pane="text">
+                                    <div class="field">
+                                        <label for="i2vCaption">عنوان عام على الشرائح</label>
+                                        <input type="text" id="i2vCaption" maxlength="90" placeholder="مثال: ملخص مشروع العلوم" />
                                     </div>
                                     <div class="controls-grid">
                                         <div class="field">
-                                            <label for="i2vDuration">المدة الافتراضية لكل صورة (ث)</label>
-                                            <input type="text" inputmode="decimal" dir="ltr" id="i2vDuration" value="2.5" placeholder="2.5" aria-label="المدة الافتراضية لكل صورة بالثواني" />
+                                            <label for="i2vCaptionPos">موضع النص</label>
+                                            <select id="i2vCaptionPos">
+                                                <option value="bottom" selected>أسفل الإطار</option>
+                                                <option value="center">منتصف الإطار</option>
+                                                <option value="top">أعلى الإطار</option>
+                                            </select>
                                         </div>
-
                                         <div class="field">
-                                            <label for="i2vMotion">نوع الحركة الافتراضي</label>
+                                            <label for="i2vCaptionSize">حجم الخط</label>
+                                            <select id="i2vCaptionSize">
+                                                <option value="sm">صغير</option>
+                                                <option value="md" selected>متوسط</option>
+                                                <option value="lg">كبير</option>
+                                            </select>
+                                        </div>
+                                        <div class="field">
+                                            <label for="i2vCaptionColor">لون النص</label>
+                                            <input type="color" id="i2vCaptionColor" value="#ffffff" />
+                                        </div>
+                                        <div class="field">
+                                            <label for="i2vCaptionBgOpacity">خلفية النص (<span id="i2vCapBgVal">72%</span>)</label>
+                                            <input type="range" id="i2vCaptionBgOpacity" min="0" max="95" value="72" />
+                                        </div>
+                                        <div class="field">
+                                            <label for="i2vIntroTitle">شريحة مقدمة</label>
+                                            <input type="text" id="i2vIntroTitle" maxlength="70" placeholder="عنوان افتتاحي (اختياري)" />
+                                        </div>
+                                        <div class="field">
+                                            <label for="i2vIntroSec">مدة المقدمة (ث)</label>
+                                            <select id="i2vIntroSec">
+                                                <option value="0" selected>بدون مقدمة</option>
+                                                <option value="2">2 ثانية</option>
+                                                <option value="3">3 ثوانٍ</option>
+                                                <option value="4">4 ثوانٍ</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <label class="i2v-check-label">
+                                        <input type="checkbox" id="i2vWatermark"> إظهار توقيع الطالب على الفيديو
+                                    </label>
+                                </div>
+
+                                <!-- Pane 3: Colors, Motion & Output -->
+                                <div class="i2v-drawer-pane hidden" data-i2v-pane="style">
+                                    <div class="controls-grid">
+                                        <div class="field">
+                                            <label for="i2vDuration">مدة الشريحة (ث)</label>
+                                            <input type="text" inputmode="decimal" dir="ltr" id="i2vDuration" value="2.5" placeholder="2.5" />
+                                        </div>
+                                        <div class="field">
+                                            <label for="i2vMotion">الحركة</label>
                                             <select id="i2vMotion">
                                                 <option value="zoomIn">تكبير تدريجي</option>
                                                 <option value="zoomOut">تصغير تدريجي</option>
-                                                <option value="kenBurns">حركة سينمائية (Ken Burns)</option>
+                                                <option value="kenBurns">سينمائية (Ken Burns)</option>
                                                 <option value="panRight">تحريك لليمين</option>
                                                 <option value="panLeft">تحريك لليسار</option>
                                                 <option value="none">ثابت</option>
                                             </select>
                                         </div>
-
                                         <div class="field">
-                                            <label for="i2vTransition">نمط الانتقال بين الصور</label>
+                                            <label for="i2vTransition">الانتقال</label>
                                             <select id="i2vTransition">
-                                                <option value="crossfade" selected>تلاشي متداخل ناعم</option>
+                                                <option value="crossfade" selected>تلاشي ناعم</option>
                                                 <option value="slideLeft">انزلاق أفقي</option>
                                                 <option value="slideUp">انزلاق عمودي</option>
                                                 <option value="zoomThrough">تكبير انتقالي</option>
                                                 <option value="fadeBlack">تلاشي عبر الأسود</option>
-                                                <option value="none">بدون انتقال (مباشر)</option>
+                                                <option value="none">بدون انتقال</option>
                                             </select>
                                         </div>
-
                                         <div class="field">
-                                            <label for="i2vTransitionDur">مدة الانتقال (ثانية)</label>
-                                            <input type="text" inputmode="decimal" dir="ltr" id="i2vTransitionDur" value="0.5" placeholder="0.5" aria-label="مدة الانتقال بالثواني" />
+                                            <label for="i2vTransitionDur">مدة الانتقال (ث)</label>
+                                            <input type="text" inputmode="decimal" dir="ltr" id="i2vTransitionDur" value="0.5" placeholder="0.5" />
                                         </div>
-                                    </div>
-                                </section>
-
-                                <!-- المجموعة 2: الأبعاد وجودة التصدير -->
-                                <section class="i2v-settings-group" aria-labelledby="i2vGroupOutputTitle">
-                                    <div class="i2v-group-header">
-                                        <h4 id="i2vGroupOutputTitle">📐 الأبعاد وجودة التصدير</h4>
-                                        <span>نسبة العرض، الدقة، الإطارات، والألوان</span>
-                                    </div>
-                                    <div class="controls-grid">
                                         <div class="field">
-                                            <label for="i2vRatio">أبعاد الفيديو</label>
+                                            <label for="i2vRatio">الأبعاد</label>
                                             <select id="i2vRatio">
-                                                <option value="16:9">أفقي 16:9 (عرض مشروع)</option>
-                                                <option value="1:1">مربع 1:1 (منشورات)</option>
-                                                <option value="9:16">عمودي 9:16 (ستوري / شورتس)</option>
+                                                <option value="16:9">أفقي 16:9</option>
+                                                <option value="1:1">مربع 1:1</option>
+                                                <option value="9:16">عمودي 9:16</option>
                                             </select>
                                         </div>
-
                                         <div class="field">
-                                            <label for="i2vQuality">الدقة وجودة التصدير</label>
+                                            <label for="i2vQuality">الجودة</label>
                                             <select id="i2vQuality">
-                                                <option value="light">خفيف (سريع · 480p)</option>
-                                                <option value="standard" selected>قياسي (HD · 720p)</option>
-                                                <option value="high">عالي (Full HD · 1080p)</option>
+                                                <option value="light">خفيف (480p)</option>
+                                                <option value="standard" selected>قياسي (720p)</option>
+                                                <option value="high">عالي (1080p)</option>
                                             </select>
                                         </div>
-
                                         <div class="field">
-                                            <label for="i2vFps">سلاسة الإطارات (FPS)</label>
+                                            <label for="i2vFps">الإطارات (FPS)</label>
                                             <select id="i2vFps">
-                                                <option value="24">24 إطار/ثانية</option>
-                                                <option value="30" selected>30 إطار/ثانية</option>
-                                                <option value="60">60 إطار/ثانية (فائق السلاسة)</option>
+                                                <option value="24">24 إطار/ث</option>
+                                                <option value="30" selected>30 إطار/ث</option>
+                                                <option value="60">60 إطار/ث</option>
                                             </select>
                                         </div>
-
                                         <div class="field">
                                             <label for="i2vFilter">فلتر الألوان</label>
                                             <select id="i2vFilter">
-                                                <option value="none" selected>أصلي (بدون فلتر)</option>
-                                                <option value="vivid">ألوان زاهية</option>
+                                                <option value="none" selected>أصلي</option>
+                                                <option value="vivid">زاهٍ</option>
                                                 <option value="warm">دافئ ذهبي</option>
                                                 <option value="cool">بارد أزرق</option>
                                                 <option value="vintage">كلاسيكي</option>
                                                 <option value="bw">أبيض وأسود</option>
                                             </select>
                                         </div>
+                                        <div class="field">
+                                            <label for="i2vBrightness">السطوع (<span id="i2vBrightVal">100%</span>)</label>
+                                            <input type="range" id="i2vBrightness" min="70" max="140" value="100" />
+                                        </div>
+                                        <div class="field">
+                                            <label for="i2vContrast">التباين (<span id="i2vContrastVal">100%</span>)</label>
+                                            <input type="range" id="i2vContrast" min="70" max="140" value="100" />
+                                        </div>
                                     </div>
-                                </section>
+                                </div>
 
-                                <!-- المجموعة 3: خيارات إضافية وتخصيص متقدم -->
-                                <section class="i2v-settings-group" aria-labelledby="i2vGroupOptionalTitle">
-                                    <div class="i2v-group-header">
-                                        <h4 id="i2vGroupOptionalTitle">🎛️ العنوان والصوت والتخصيص المتقدم</h4>
-                                        <span>إضافات اختيارية للشرائح والمقدمة</span>
-                                    </div>
-
+                                <!-- Pane 4: Audio -->
+                                <div class="i2v-drawer-pane hidden" data-i2v-pane="audio">
                                     <div class="field">
-                                        <label for="i2vCaption">عنوان عام يظهر على الشرائح (أو خصّص لكل شريحة بالأعلى)</label>
-                                        <input type="text" id="i2vCaption" maxlength="90" placeholder="مثال: ملخص مشروع العلوم - الفصل الأول" />
-                                    </div>
-
-                                    <div class="field">
-                                        <label for="i2vAudioInput">ملف صوتي أو موسيقى خلفية (اختياري)</label>
+                                        <label for="i2vAudioInput">ملف صوتي أو موسيقى خلفية</label>
                                         <div class="i2v-audio-picker">
                                             <label for="i2vAudioInput" class="i2v-audio-pick-btn">🎵 اختيار ملف صوتي</label>
                                             <span id="i2vAudioFileName" class="i2v-audio-filename">لم يتم اختيار ملف صوتي</span>
@@ -986,112 +1046,19 @@
                                             <input type="file" id="i2vAudioInput" accept="audio/*" class="i2v-sr-file" />
                                         </div>
                                     </div>
-
-                                    <details class="i2v-advanced-group">
-                                        <summary>🎨 تخصيص متقدم للنصوص والألوان والمقدمة والصوت</summary>
-                                        <div class="controls-grid" style="margin-top: 12px;">
-                                            <div class="field">
-                                                <label for="i2vBrightness">السطوع (<span id="i2vBrightVal">100%</span>)</label>
-                                                <input type="range" id="i2vBrightness" min="70" max="140" value="100" />
-                                            </div>
-                                            <div class="field">
-                                                <label for="i2vContrast">التباين (<span id="i2vContrastVal">100%</span>)</label>
-                                                <input type="range" id="i2vContrast" min="70" max="140" value="100" />
-                                            </div>
-                                            <div class="field">
-                                                <label for="i2vCaptionPos">موضع النص على الفيديو</label>
-                                                <select id="i2vCaptionPos">
-                                                    <option value="bottom" selected>أسفل الإطار</option>
-                                                    <option value="center">منتصف الإطار</option>
-                                                    <option value="top">أعلى الإطار</option>
-                                                </select>
-                                            </div>
-                                            <div class="field">
-                                                <label for="i2vCaptionSize">حجم خط النص</label>
-                                                <select id="i2vCaptionSize">
-                                                    <option value="sm">صغير</option>
-                                                    <option value="md" selected>متوسط</option>
-                                                    <option value="lg">كبير</option>
-                                                </select>
-                                            </div>
-                                            <div class="field">
-                                                <label for="i2vCaptionColor">لون النص</label>
-                                                <input type="color" id="i2vCaptionColor" value="#ffffff" />
-                                            </div>
-                                            <div class="field">
-                                                <label for="i2vCaptionBgOpacity">شفافية خلفية النص (<span id="i2vCapBgVal">72%</span>)</label>
-                                                <input type="range" id="i2vCaptionBgOpacity" min="0" max="95" value="72" />
-                                            </div>
-                                            <div class="field">
-                                                <label for="i2vIntroTitle">شريحة مقدمة افتتاحية (اختياري)</label>
-                                                <input type="text" id="i2vIntroTitle" maxlength="70" placeholder="مثال: عرض مشروع الفيزياء" />
-                                            </div>
-                                            <div class="field">
-                                                <label for="i2vIntroSec">مدة شريحة المقدمة (ث)</label>
-                                                <select id="i2vIntroSec">
-                                                    <option value="0" selected>بدون مقدمة</option>
-                                                    <option value="2">2 ثانية</option>
-                                                    <option value="3">3 ثوانٍ</option>
-                                                    <option value="4">4 ثوانٍ</option>
-                                                </select>
-                                            </div>
-                                            <div class="field">
-                                                <label for="i2vAudioVolume">مستوى صوت الخلفية (<span id="i2vVolVal">85%</span>)</label>
-                                                <input type="range" id="i2vAudioVolume" min="0" max="100" value="85" />
-                                            </div>
-                                            <div class="field">
-                                                <label for="i2vAudioOffset">بدء الصوت من الثانية</label>
-                                                <input type="text" inputmode="decimal" dir="ltr" id="i2vAudioOffset" value="0" placeholder="0" />
-                                            </div>
+                                    <div class="controls-grid">
+                                        <div class="field">
+                                            <label for="i2vAudioVolume">مستوى الصوت (<span id="i2vVolVal">85%</span>)</label>
+                                            <input type="range" id="i2vAudioVolume" min="0" max="100" value="85" />
                                         </div>
-                                        <div class="i2v-advanced-toggles">
-                                            <label class="i2v-check-label">
-                                                <input type="checkbox" id="i2vAudioFade" checked> تدرج ناعم للصوت (Fade In/Out)
-                                            </label>
-                                            <label class="i2v-check-label">
-                                                <input type="checkbox" id="i2vWatermark"> إظهار توقيع الطالب على الفيديو
-                                            </label>
+                                        <div class="field">
+                                            <label for="i2vAudioOffset">بدء الصوت (ث)</label>
+                                            <input type="text" inputmode="decimal" dir="ltr" id="i2vAudioOffset" value="0" placeholder="0" />
                                         </div>
-                                    </details>
-                                </section>
-
-                                <div class="btn-row i2v-action-buttons">
-                                    <button type="button" class="btn btn-primary i2v-btn-generate-main" id="i2vGenerateBtn" title="بدء تسجيل وتوليد ملف الفيديو عالي الدقة">🎬 توليد الفيديو</button>
-                                    <button type="button" class="btn btn-secondary i2v-btn-preview-sub" id="i2vPreviewBtn" title="معاينة حية سريعة لتسلسل الشرائح بدون تسجيل">👁️ معاينة مباشرة</button>
-                                    <button type="button" class="btn btn-secondary i2v-btn-stop" id="i2vStopBtn" disabled title="إيقاف المعاينة أو التسجيل (Esc)">⏹️ إيقاف</button>
-                                    <button type="button" class="btn btn-reset-video" id="i2vClearVideoBtn" title="تفريغ الفيديو المولّد وإعادة تعيين شاشة العرض">🗑️ تفريغ النتيجة</button>
-                                </div>
-
-                                <div class="i2v-progress-header" id="i2vProgressHeader">
-                                    <span id="i2vProgressStage">جاهز للبدء</span>
-                                    <span id="i2vProgressPercent" class="i2v-progress-pct" dir="ltr">0%</span>
-                                </div>
-                                <div class="progress-wrap" id="i2vProgressWrap" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="جاهز للبدء">
-                                    <div class="progress-bar" id="i2vProgressBar"></div>
-                                </div>
-                                <div class="status-text" id="i2vStatus" aria-live="polite">جاهز للبدء.</div>
-
-                                <div class="i2v-footer-strip">
-                                    <span class="i2v-footer-chip" title="اختصار لوحة المفاتيح">⌨️ Esc للإيقاف</span>
-                                    <span class="i2v-footer-chip" title="المعالجة داخل المتصفح">⚡ معالجة محلية خفيفة</span>
-                                </div>
-                            </div>
-
-                            <div class="panel i2v-panel-preview">
-                                <h3>2. المعاينة والنتيجة</h3>
-                                <div class="stage-box" id="i2vStageBox">
-                                    <canvas id="i2vCanvas" width="1280" height="720"></canvas>
-                                </div>
-
-                                <div class="result-box" id="i2vResultBox">
-                                    <video id="i2vResultVideo" controls playsinline preload="auto" muted></video>
-                                    <div class="result-actions-bar">
-                                        <button type="button" class="i2v-btn i2v-btn-primary" id="i2vPlayResultBtn">▶️ تشغيل الفيديو</button>
-                                        <a id="i2vDownloadLink" class="download-link" download="project-video.webm">⬇️ تحميل الفيديو</a>
-                                        <button type="button" class="i2v-btn i2v-btn-danger" id="i2vDeleteResultInlineBtn">🗑️ حذف الفيديو</button>
-                                        <button type="button" class="i2v-btn i2v-btn-accent" id="i2vSendToNoteBtn">📝 إرسال إلى دفتر الملاحظات</button>
-                                        <button type="button" class="i2v-btn i2v-btn-purple" id="i2vPublishProjectBtn">🚀 نشر في مشاركة المشاريع</button>
                                     </div>
+                                    <label class="i2v-check-label">
+                                        <input type="checkbox" id="i2vAudioFade" checked> تدرج ناعم للصوت (Fade In/Out)
+                                    </label>
                                 </div>
                             </div>
                         </div>
@@ -2919,7 +2886,7 @@
     <script src="bot-anim.js"></script>
     <script src="bot-academic.js"></script>
     <script src="img2vid-utils.js"></script>
-    <script src="win-img2vid.js"></script>
+    <script src="win-img2vid.js?v=2"></script>
     <script src="pdf-processor-utils.js"></script>
     <script src="win-pdf-tools.js"></script>
     <script src="app-hub-pages.js?v=2"></script>

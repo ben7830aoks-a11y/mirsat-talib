@@ -130,3 +130,62 @@ test('formatVideoProgressState produces clamped percentages and Arabic stage lab
     assert.equal(ai.pct, 100);
     assert.match(ai.stageText, /NVIDIA AI/);
 });
+
+test('image-to-video workbench uses 3-column icon-only rails, clean center stage, and drawer customization', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(__dirname, '..', 'window-img2vid.css'), 'utf8');
+    const js = fs.readFileSync(path.join(__dirname, '..', 'win-img2vid.js'), 'utf8');
+
+    const startIdx = html.indexOf('id="subtab-img2vid"');
+    const endIdx = html.indexOf('id="subtab-pdfTools"', startIdx);
+    assert.ok(startIdx !== -1 && endIdx > startIdx, 'subtab-img2vid section must exist');
+    const section = html.slice(startIdx, endIdx);
+
+    assert.match(section, /class="i2v-workbench"/);
+    assert.match(section, /class="i2v-stage-title">المعاينة والنتيجة<\/h3>/);
+    assert.doesNotMatch(section, /2\.\s*المعاينة والنتيجة/);
+    assert.match(section, /id="i2vEmptyOverlay"[\s\S]*?أضف صوراً للبدء/);
+    assert.doesNotMatch(section, /project-builder-hub/);
+    assert.doesNotMatch(section, /Esc للإيقاف/);
+    assert.doesNotMatch(section, /معالجة محلية خفيفة/);
+    assert.doesNotMatch(section, /id="i2vProgressStage"/);
+
+    // Every rail button must carry aria-label and title
+    const railButtons = [...section.matchAll(/<button[^>]*class="[^"]*i2v-rail-btn[^"]*"[^>]*>/g)].map((m) => m[0]);
+    assert.ok(railButtons.length >= 8, 'expected 4 input + 4 control rail buttons');
+    for (const tag of railButtons) {
+        assert.match(tag, /aria-label="[^"]+"/);
+        assert.match(tag, /title="[^"]+"/);
+    }
+
+    // Control buttons must be icon-only with zero visible Arabic text labels
+    for (const id of ['i2vGenerateBtn', 'i2vStopBtn', 'i2vPreviewBtn', 'i2vClearVideoBtn']) {
+        const match = section.match(new RegExp(`id="${id}"[^>]*>([\\s\\S]*?)<\\/button>`));
+        assert.ok(match, `missing button ${id}`);
+        const textOnly = match[1].replace(/<[^>]+>/g, '').trim();
+        assert.equal(textOnly, '', `button ${id} must contain no visible text`);
+    }
+
+    // Drawer panes exist for images, text, style, audio
+    for (const key of ['images', 'text', 'style', 'audio']) {
+        assert.match(section, new RegExp(`data-i2v-drawer="${key}"`));
+        assert.match(section, new RegExp(`data-i2v-pane="${key}"`));
+    }
+
+    // CSS layout & touch target checks
+    assert.match(css, /grid-template-columns:\s*64px\s+minmax\(0,\s*1fr\)\s+64px/);
+    assert.match(css, /min-width:\s*48px;/);
+    assert.match(css, /min-height:\s*48px;/);
+    assert.match(css, /min-width:\s*44px;/);
+    assert.match(css, /min-height:\s*44px;/);
+
+    // JS wires drawer, empty overlay, slot swap, and icon-only play/pause state
+    assert.match(js, /function openI2vDrawer\(/);
+    assert.match(js, /function syncEmptyOverlay\(/);
+    assert.match(js, /function setPlayResultButtonState\(/);
+    assert.doesNotMatch(js, /playResultBtn\.textContent\s*=/);
+    assert.doesNotMatch(js, /شاشة معاينة الفيديو — أضف صوراً للبدء/);
+});
+
