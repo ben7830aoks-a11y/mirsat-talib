@@ -516,17 +516,61 @@
     }
     window.exitChatToFriendsList = exitChatToFriendsList;
 
-    /* ---------- Inline Add Friend Drawer & Create Group Flow ---------- */
-    window.toggleInlineAddFriend = function (forceOpen) {
-        const drawer = $('pmAddFriendBoxWrap');
-        const btn = $('pmToggleAddFriendBtn');
-        if (!drawer) return;
-        const willOpen = typeof forceOpen === 'boolean' ? forceOpen : drawer.classList.contains('hidden');
-        drawer.classList.toggle('hidden', !willOpen);
-        if (btn) btn.classList.toggle('is-active', willOpen);
-        if (willOpen) {
-            setTimeout(() => $('pmAddFriendInput')?.focus(), 20);
+    /* ---------- Mutually Exclusive Popover / Sheet Menu State (activeMenu) ---------- */
+    let activeMenu = null;
+
+    function setPmActiveMenu(nextMenu) {
+        const normalized = (nextMenu === 'createGroup' || nextMenu === 'addFriend') ? nextMenu : null;
+        activeMenu = normalized;
+
+        const addDrawer = $('pmAddFriendBoxWrap');
+        const addBtn = $('pmToggleAddFriendBtn');
+        const cgDrawer = $('pmCreateGroupView');
+        const cgBtn = $('pmOpenCreateGroupBtn');
+        const backdrop = $('pmMenuBackdrop');
+
+        const isAdd = normalized === 'addFriend';
+        const isCg = normalized === 'createGroup';
+
+        if (addDrawer) addDrawer.classList.toggle('hidden', !isAdd);
+        if (addBtn) {
+            addBtn.classList.toggle('is-active', isAdd);
+            addBtn.setAttribute('aria-expanded', isAdd ? 'true' : 'false');
         }
+        if (cgDrawer) cgDrawer.classList.toggle('hidden', !isCg);
+        if (cgBtn) {
+            cgBtn.classList.toggle('is-active', isCg);
+            cgBtn.setAttribute('aria-expanded', isCg ? 'true' : 'false');
+        }
+        if (backdrop) {
+            backdrop.classList.toggle('is-open', Boolean(normalized));
+            backdrop.setAttribute('aria-hidden', normalized ? 'false' : 'true');
+        }
+
+        if (isAdd) {
+            setTimeout(() => $('pmAddFriendInput')?.focus(), 25);
+        }
+        if (isCg) {
+            selectedGroupFriendUids.clear();
+            if ($('pmCgNameInput')) $('pmCgNameInput').value = '';
+            if ($('pmCgFriendSearch')) $('pmCgFriendSearch').value = '';
+            if ($('pmCgStatus')) $('pmCgStatus').textContent = '';
+            renderCreateGroupFriendsPicker();
+            setTimeout(() => $('pmCgNameInput')?.focus(), 25);
+        }
+    }
+
+    window.setPmActiveMenu = setPmActiveMenu;
+    window.closePmActiveMenu = function () {
+        setPmActiveMenu(null);
+    };
+    window.togglePmMenu = function (menuKey) {
+        setPmActiveMenu(activeMenu === menuKey ? null : menuKey);
+    };
+
+    window.toggleInlineAddFriend = function (forceOpen) {
+        const willOpen = typeof forceOpen === 'boolean' ? forceOpen : activeMenu !== 'addFriend';
+        setPmActiveMenu(willOpen ? 'addFriend' : null);
     };
 
     function renderCreateGroupFriendsPicker() {
@@ -579,14 +623,6 @@
     }
 
     window.openInlineCreateGroup = function () {
-        const listView = $('pmListMainView');
-        const cgView = $('pmCreateGroupView');
-        if (!listView || !cgView) return;
-        selectedGroupFriendUids.clear();
-        if ($('pmCgNameInput')) $('pmCgNameInput').value = '';
-        if ($('pmCgFriendSearch')) $('pmCgFriendSearch').value = '';
-        if ($('pmCgStatus')) $('pmCgStatus').textContent = '';
-
         const wrap = document.querySelector('#section-messages .pm-wrap');
         if (wrap) {
             wrap.classList.remove('view-chat');
@@ -594,16 +630,12 @@
         }
         $('section-messages')?.classList.remove('chat-open');
         setChatRoomBodyState(false);
-
-        listView.classList.add('hidden');
-        cgView.classList.remove('hidden');
-        renderCreateGroupFriendsPicker();
-        setTimeout(() => $('pmCgNameInput')?.focus(), 30);
+        setPmActiveMenu('createGroup');
     };
 
     window.closeInlineCreateGroup = function () {
-        $('pmCreateGroupView')?.classList.add('hidden');
-        $('pmListMainView')?.classList.remove('hidden');
+        if (activeMenu === 'createGroup') setPmActiveMenu(null);
+        else $('pmCreateGroupView')?.classList.add('hidden');
     };
 
     window.submitInlineCreateGroup = async function () {
@@ -702,13 +734,37 @@
         });
         document.querySelectorAll('#section-messages .pm-filter-tab').forEach((tab) => {
             tab.onclick = () => {
-                activeFilter = tab.dataset.filter || 'all';
+                const key = tab.dataset.filter || 'all';
+                setPmActiveMenu(null);
+                if (key === 'studyRoom') {
+                    if (typeof window.showMainSection === 'function') {
+                        window.showMainSection('studyRoom', $('navSocial'));
+                    }
+                    return;
+                }
+                if (key === 'projects') {
+                    if (typeof window.showMainSection === 'function') {
+                        window.showMainSection('sharing', $('navSharing'));
+                    }
+                    return;
+                }
+                activeFilter = key;
                 document.querySelectorAll('#section-messages .pm-filter-tab').forEach((t) => {
-                    t.classList.toggle('active', t === tab);
+                    const isAct = t === tab;
+                    t.classList.toggle('active', isAct);
+                    t.setAttribute('aria-selected', isAct ? 'true' : 'false');
                 });
                 renderFriends();
             };
         });
+        if (!window.__pmEscBound) {
+            window.__pmEscBound = true;
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && activeMenu) {
+                    setPmActiveMenu(null);
+                }
+            });
+        }
         $('pmCgFriendSearch')?.addEventListener('input', renderCreateGroupFriendsPicker);
         $('pmCgNameInput')?.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') { e.preventDefault(); window.submitInlineCreateGroup(); }
@@ -1009,7 +1065,7 @@
                     <div style="font-weight:700; font-size:14px; margin-bottom:4px; color:#0f172a;">${
                         listSearchQuery ? 'لا توجد نتائج مطابقة' : 'لا توجد محادثات أو أصدقاء بعد'
                     }</div>
-                    <div style="font-size:12px; color:var(--c-muted);">أضف صديقاً عبر زر «إضافة صديق» أو أنشئ غروباً جديداً للمذاكرة.</div>
+                    <div style="font-size:12px; color:var(--c-muted);">استخدم أيقونات الإضافة الجانبية لإضافة صديق أو إنشاء غروب.</div>
                 </div>
             `;
             return;

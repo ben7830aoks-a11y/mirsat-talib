@@ -38,6 +38,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="design-system.css?v=10">
+    <link rel="stylesheet" href="window-social-workbench.css?v=3">
     <meta name="description" content="مرساة طالب — منصة مجانية للطلاب: غرف مذاكرة بالصوت، رسائل خاصة وغروبات، مساعد ذكي AI، دفتر ملاحظات ذكي، حاسبة علمية ومعارك تعليمية.">
     <meta name="keywords" content="مرساة طالب, منصة طلابية, مذاكرة, دفتر ملاحظات ذكي, آلة حاسبة علمية, رسوم بيانية, مساعد ذكي للطلاب, معارك أسئلة, غرفة مذاكرة, Mersat Talib, Plateforme étudiante, calculatrice scientifique, bloc-notes intelligent">
     <meta name="author" content="مرساة طالب">
@@ -203,8 +204,6 @@
                 </div>
             </div>
             <button type="button" class="nav-btn nav-account-direct-btn" id="navProfile" onclick="openProfileWindow(this)">⚙️ الحساب</button>
-
-            <button type="button" class="install-pwa-btn" id="sidebarInstallPwaBtn" onclick="triggerPwaInstall()">📲 تثبيت التطبيق</button>
         </aside>
 
         <main class="main-area">
@@ -1482,45 +1481,65 @@
 
             <div id="section-messages" class="main-section hidden">
                 <div class="pm-wrap view-list">
-                    <aside class="pm-friends">
-                        <div class="pm-friends-header">
-                            <div class="pm-friends-title-group">
-                                <h3 class="pm-title" style="margin:0;">المحادثات والأصدقاء</h3>
-                                <button type="button" class="pm-exit-hub-btn" onclick="openPlatformHub()">الأقسام الرئيسية</button>
-                            </div>
-                            <div class="pm-friends-actions">
-                                <button type="button" id="pmOpenCreateGroupBtn" class="pm-primary-action-btn" onclick="openInlineCreateGroup()">
-                                    <svg class="ds-svg-icon" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                                    <span>إنشاء غروب</span>
-                                </button>
-                                <button type="button" id="pmToggleAddFriendBtn" class="pm-secondary-action-btn" onclick="toggleInlineAddFriend()" title="إضافة صديق بالـ ID">
-                                    <svg class="ds-svg-icon" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
-                                    <span>إضافة صديق</span>
-                                </button>
-                            </div>
+                    <aside class="pm-friends pm-workbench">
+                        <!-- Unclipped Header Row -->
+                        <div class="pm-stage-header">
+                            <h3 class="pm-title">المحادثات والأصدقاء</h3>
                         </div>
 
                         <div id="pmListMainView" class="pm-list-main-view">
-                            <div id="pmAddFriendBoxWrap" class="pm-add-friend-drawer hidden"></div>
-                            <div class="pm-list-controls">
-                                <input type="text" id="pmListSearchInput" class="pm-input pm-list-search" placeholder="ابحث عن صديق أو غروب...">
-                                <div class="pm-filter-tabs" role="tablist">
-                                    <button type="button" class="pm-filter-tab active" data-filter="all">الكل</button>
-                                    <button type="button" class="pm-filter-tab" data-filter="friends">الأصدقاء</button>
-                                    <button type="button" class="pm-filter-tab" data-filter="groups">الغروبات</button>
+                            <!-- Single Horizontal Icon-Only Filter & Action Bar -->
+                            <div class="pm-toolbar-row">
+                                <nav class="pm-toolbar-filters" role="tablist" aria-label="تصفية المحادثات والأقسام">
+                                    <button type="button" class="pm-icon-btn pm-filter-tab active" data-filter="all" role="tab" aria-selected="true" aria-label="الكل" title="الكل">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+                                    </button>
+                                    <button type="button" class="pm-icon-btn pm-filter-tab" data-filter="friends" role="tab" aria-selected="false" aria-label="الأصدقاء" title="الأصدقاء">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                                    </button>
+                                    <button type="button" class="pm-icon-btn pm-filter-tab" data-filter="groups" role="tab" aria-selected="false" aria-label="الغروبات" title="الغروبات">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                                    </button>
+                                    <button type="button" class="pm-icon-btn pm-filter-tab" data-filter="studyRoom" role="tab" aria-selected="false" aria-label="غرف المذاكرة" title="غرف المذاكرة">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+                                    </button>
+                                    <button type="button" class="pm-icon-btn pm-filter-tab" data-filter="projects" role="tab" aria-selected="false" aria-label="المشاريع" title="المشاريع">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                                    </button>
+                                </nav>
+
+                                <div class="pm-toolbar-actions" role="group" aria-label="إنشاء وإضافة">
+                                    <button type="button" id="pmToggleAddFriendBtn" class="pm-icon-btn" onclick="togglePmMenu('addFriend')" aria-label="إضافة صديق" title="إضافة صديق" aria-expanded="false" aria-controls="pmAddFriendBoxWrap">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+                                    </button>
+                                    <button type="button" id="pmOpenCreateGroupBtn" class="pm-icon-btn is-primary-action" onclick="togglePmMenu('createGroup')" aria-label="إنشاء غروب" title="إنشاء غروب" aria-expanded="false" aria-controls="pmCreateGroupView">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/><path d="M13 3.5a3.5 3.5 0 0 1 0 6.5"/></svg>
+                                    </button>
                                 </div>
+                            </div>
+
+                            <div class="pm-search-field">
+                                <svg class="pm-search-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+                                <input type="text" id="pmListSearchInput" class="pm-input pm-list-search" placeholder="ابحث عن صديق أو غروب...">
                             </div>
                             <div id="pmGroupInvitesInline" class="pm-inline-invites hidden"></div>
                             <div id="pmFriendList" class="pm-friend-list"></div>
                         </div>
 
-                        <div id="pmCreateGroupView" class="pm-create-group-view hidden">
-                            <div class="pm-create-group-header">
-                                <button type="button" class="pm-back-text-btn" onclick="closeInlineCreateGroup()">
-                                    <svg class="ds-svg-icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
-                                    <span>رجوع</span>
-                                </button>
-                                <h4 style="margin:0; font-size:15px; font-weight:700;">إنشاء غروب جديد</h4>
+                        <!-- Mutually Exclusive Backdrop & Popovers / Bottom Sheets -->
+                        <div id="pmMenuBackdrop" class="pm-menu-backdrop" aria-hidden="true" onclick="closePmActiveMenu()"></div>
+
+                        <div id="pmAddFriendBoxWrap" class="pm-add-friend-drawer pm-popover-sheet hidden" role="dialog" aria-modal="false" aria-label="إضافة صديق">
+                            <div class="pm-popover-head">
+                                <h4 class="pm-popover-title">إضافة صديق بالـ ID</h4>
+                                <button type="button" class="pm-popover-close" onclick="closePmActiveMenu()" aria-label="إغلاق" title="إغلاق">✕</button>
+                            </div>
+                        </div>
+
+                        <div id="pmCreateGroupView" class="pm-create-group-view pm-popover-sheet hidden" role="dialog" aria-modal="false" aria-label="إنشاء غروب جديد">
+                            <div class="pm-popover-head">
+                                <h4 class="pm-popover-title">إنشاء غروب جديد</h4>
+                                <button type="button" class="pm-popover-close" onclick="closeInlineCreateGroup()" aria-label="إغلاق" title="إغلاق">✕</button>
                             </div>
                             <div class="pm-cg-field">
                                 <label for="pmCgNameInput">اسم الغروب</label>
@@ -2286,7 +2305,12 @@
             <div id="section-sharing" class="main-section hidden">
                 <div class="card sp-shell-card">
                     <div class="sp-header-row sp-header-compact">
-                        <h3 id="sharingTitle" class="sp-page-title">مشاركة المشاريع</h3>
+                        <div class="sp-header-start">
+                            <button type="button" id="sharingBackBtn" class="sp-back-btn" onclick="openPrivateMessages(document.getElementById('navMessages'))" aria-label="رجوع" title="رجوع">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                            </button>
+                            <h3 id="sharingTitle" class="sp-page-title">مشاركة المشاريع</h3>
+                        </div>
                         <button type="button" class="btn sp-publish-btn" onclick="openShareModal()">+ نشر مشروع</button>
                     </div>
 
@@ -2992,7 +3016,7 @@
     <script src="win-img2vid.js?v=2"></script>
     <script src="pdf-processor-utils.js"></script>
     <script src="win-pdf-tools.js"></script>
-    <script src="app-hub-pages.js?v=2"></script>
+    <script src="app-hub-pages.js?v=3"></script>
     <script src="messenger-send-patch.js"></script>
     <script src="selection-toolbar-layout.js"></script>
     <script src="contextual-ai-editor.js"></script>
@@ -3046,7 +3070,7 @@
     <script src="nav-hub.js?v=3"></script>
     <script src="notifications-utils.js"></script>
     <script src="invite-inbox.js"></script>
-    <script src="private-chat.js"></script>
+    <script src="private-chat.js?v=2"></script>
     <script src="voice-comms.js?v=5"></script>
     <script src="dm-call-manager.js"></script>
     <script src="study-collab.js"></script>

@@ -379,6 +379,22 @@
             window.openProfileWindow();
             return;
         }
+        if (catId === 'social') {
+            const hub = ensureHubContainer();
+            if (hub) hub.classList.add('hidden');
+            document.body.classList.remove('in-hub-view', 'in-hub-home');
+            window.__sspUserNavigated = true;
+            if (typeof window.openPrivateMessages === 'function') {
+                window.openPrivateMessages(document.getElementById('navSocial'));
+            } else {
+                activateHubItem('navSocial');
+            }
+            if (typeof window.updateMobileNavActive === 'function') {
+                window.updateMobileNavActive();
+            }
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            return;
+        }
         const cat = CATEGORIES.find(c => c.id === catId);
         const hub = ensureHubContainer();
         if (!cat || !hub) return;

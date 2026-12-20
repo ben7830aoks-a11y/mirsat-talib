@@ -1,0 +1,382 @@
+/* ==========================================================================
+   window-social-workbench.css
+   Clean single-card layout for "المحادثات والأصدقاء" (#section-messages):
+   - Unclipped header row with full title "المحادثات والأصدقاء"
+   - Single horizontal icon-only toolbar row directly above the search input:
+     * Start (RTL right): 5 icon-only filters (All, Friends, Groups, Study Rooms, Projects)
+     * End (RTL left): 2 icon-only creation buttons (Add Friend, Create Group)
+   - No absolute/sticky floating rails; all buttons strictly icon-only (44x44px)
+   - Mutually exclusive popovers (desktop) / bottom sheets (mobile) via activeMenu
+   ========================================================================== */
+
+#section-messages .pm-wrap.view-list {
+    max-width: 760px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+#section-messages .pm-wrap.view-list .pm-friends.pm-workbench {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch;
+    width: 100% !important;
+    max-width: 760px;
+    max-height: 100%;
+    margin: 0 auto;
+    padding: 16px;
+    gap: 12px;
+    background: var(--ds-card, #ffffff);
+    border: 1px solid var(--ds-border, #e2e8f0);
+    border-radius: 18px;
+    box-shadow: 0 6px 24px rgba(15, 23, 42, 0.06);
+    overflow: hidden;
+    box-sizing: border-box;
+    position: relative;
+}
+
+/* ==================== 1. Unclipped Header Row ==================== */
+#section-messages .pm-stage-header {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    padding: 0 0 10px 0;
+    margin: 0;
+    border-bottom: 1px solid var(--ds-border, #e2e8f0);
+    flex-shrink: 0;
+    position: static;
+}
+
+#section-messages .pm-stage-header .pm-title {
+    margin: 0;
+    padding: 0;
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.4;
+    color: var(--ds-text, #0f172a);
+    white-space: normal;
+    overflow: visible;
+    text-overflow: unset;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* ==================== 2. Main List Column ==================== */
+#section-messages .pm-list-main-view {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+    min-width: 0;
+    width: 100%;
+    flex: 1 1 auto;
+}
+
+/* ==================== 3. Horizontal Icon-Only Filter & Action Bar ==================== */
+#section-messages .pm-toolbar-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    position: static;
+}
+
+#section-messages .pm-toolbar-row::-webkit-scrollbar {
+    display: none;
+}
+
+#section-messages .pm-toolbar-filters,
+#section-messages .pm-toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    position: static;
+}
+
+#section-messages .pm-toolbar-actions {
+    padding-inline-start: 8px;
+    border-inline-start: 1px solid var(--ds-border, #e2e8f0);
+}
+
+#section-messages .pm-icon-btn {
+    position: static;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    margin: 0;
+    gap: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--ds-border, #e2e8f0);
+    border-radius: 12px;
+    background: var(--ds-canvas, #f8fafc);
+    color: var(--ds-text, #0f172a);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, transform 0.12s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#section-messages .pm-icon-btn svg {
+    width: 20px;
+    height: 20px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+    flex-shrink: 0;
+}
+
+#section-messages .pm-icon-btn:hover {
+    background: #eff6ff;
+    border-color: var(--ds-accent, #2563eb);
+    color: var(--ds-accent, #2563eb);
+}
+
+#section-messages .pm-icon-btn:active {
+    transform: scale(0.95);
+}
+
+#section-messages .pm-icon-btn.active,
+#section-messages .pm-icon-btn.is-active {
+    background: #eff6ff;
+    border-color: var(--ds-accent, #2563eb);
+    color: var(--ds-accent, #2563eb);
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
+}
+
+#section-messages .pm-icon-btn.is-primary-action {
+    background: var(--ds-accent, #2563eb);
+    border-color: var(--ds-accent, #2563eb);
+    color: #ffffff;
+    box-shadow: 0 3px 10px rgba(37, 99, 235, 0.24);
+}
+
+#section-messages .pm-icon-btn.is-primary-action:hover,
+#section-messages .pm-icon-btn.is-primary-action.is-active {
+    background: #1d4ed8;
+    border-color: #1d4ed8;
+    color: #ffffff;
+}
+
+/* ==================== 4. Search & Conversations List ==================== */
+#section-messages .pm-search-field {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+}
+
+#section-messages .pm-search-ico {
+    position: absolute;
+    inset-inline-start: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 18px;
+    height: 18px;
+    stroke: var(--ds-muted, #64748b);
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+    flex-shrink: 0;
+}
+
+#section-messages .pm-list-search {
+    width: 100%;
+    min-width: 0;
+    flex: 1 1 auto;
+    padding-inline-start: 38px !important;
+    box-sizing: border-box;
+}
+
+/* ==================== Project Sharing Back Button ==================== */
+#section-sharing .sp-header-start {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+#section-sharing .sp-back-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--ds-border, #e2e8f0);
+    border-radius: 12px;
+    background: var(--ds-card, #ffffff);
+    color: var(--ds-text, #0f172a);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#section-sharing .sp-back-btn svg {
+    width: 20px;
+    height: 20px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+
+#section-sharing .sp-back-btn:hover {
+    background: #eff6ff;
+    border-color: var(--ds-accent, #2563eb);
+    color: var(--ds-accent, #2563eb);
+}
+
+#section-sharing .sp-back-btn:active {
+    transform: scale(0.95);
+}
+
+#section-messages .pm-friend-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding-inline-end: 2px;
+}
+
+/* ==================== 5. Mutually Exclusive Popovers / Bottom Sheets ==================== */
+#section-messages .pm-menu-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.28);
+    z-index: 1090;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.16s ease;
+}
+
+#section-messages .pm-menu-backdrop.is-open {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+#section-messages .pm-popover-sheet {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(420px, calc(100vw - 32px));
+    max-height: calc(100dvh - 96px);
+    overflow-y: auto;
+    background: #ffffff;
+    border: 1px solid var(--ds-border, #e2e8f0);
+    border-radius: 18px;
+    padding: 14px 16px 18px;
+    box-shadow: 0 20px 48px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.06);
+    z-index: 1100;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    box-sizing: border-box;
+}
+
+#section-messages .pm-popover-sheet.hidden {
+    display: none !important;
+}
+
+#section-messages .pm-popover-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--ds-border, #e2e8f0);
+}
+
+#section-messages .pm-popover-title {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--ds-text, #0f172a);
+}
+
+#section-messages .pm-popover-close {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 9px;
+    border: 1px solid var(--ds-border, #e2e8f0);
+    background: var(--ds-canvas, #f8fafc);
+    color: var(--ds-muted, #64748b);
+    font-size: 15px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+#section-messages .pm-popover-close:hover {
+    color: var(--ds-text, #0f172a);
+    border-color: var(--ds-text, #0f172a);
+}
+
+/* ==================== 6. Mobile (< 1024px) ==================== */
+@media (max-width: 1023px) {
+    #section-messages .pm-wrap.view-list .pm-friends.pm-workbench {
+        padding: 12px;
+        gap: 10px;
+        border-radius: 16px;
+    }
+
+    #section-messages .pm-toolbar-row {
+        gap: 6px;
+    }
+
+    #section-messages .pm-toolbar-filters,
+    #section-messages .pm-toolbar-actions {
+        gap: 4px;
+    }
+
+    #section-messages .pm-toolbar-actions {
+        padding-inline-start: 6px;
+    }
+
+    #section-messages .pm-popover-sheet {
+        top: auto;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        transform: none;
+        width: 100%;
+        max-height: 80dvh;
+        border-radius: 22px 22px 0 0;
+        padding-bottom: calc(18px + env(safe-area-inset-bottom));
+    }
+}
