@@ -1006,21 +1006,17 @@ body:has(#section-profile:not(.hidden)) #navTabs {
 }
 
 @media (max-width: 767px) {
-    body:has(#section-profile:not(.hidden)) #workspaceTopBar,
     body:has(#section-profile:not(.hidden)) #navDirectGroupBar,
     body:has(#section-profile:not(.hidden)) #navTabs,
     body:has(#section-profile:not(.hidden)) #studentWelcomeBanner,
-    body:has(#section-profile:not(.hidden)) #invBell,
-    body:has(#appCategoryHub:not([data-hub-view="home"]):not(.hidden)) #workspaceTopBar,
     body:has(#appCategoryHub:not([data-hub-view="home"]):not(.hidden)) #navDirectGroupBar,
     body:has(#appCategoryHub:not([data-hub-view="home"]):not(.hidden)) #navTabs,
-    body:has(#appCategoryHub:not([data-hub-view="home"]):not(.hidden)) #studentWelcomeBanner,
-    body:has(#appCategoryHub:not([data-hub-view="home"]):not(.hidden)) #invBell {
+    body:has(#appCategoryHub:not([data-hub-view="home"]):not(.hidden)) #studentWelcomeBanner {
         display: none !important;
     }
     body:has(#section-profile:not(.hidden)) .main-area,
     body:has(#appCategoryHub:not([data-hub-view="home"]):not(.hidden)) .main-area {
-        padding-top: calc(12px + env(safe-area-inset-top)) !important;
+        padding-top: 0 !important;
     }
 }
 

@@ -286,24 +286,35 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 @media (max-width: 767px) {
     .workspace-top-bar {
-        gap: 6px;
-        padding: 6px 0 10px;
+        position: sticky;
+        top: 0;
+        z-index: 90;
+        gap: 8px;
+        padding: calc(8px + env(safe-area-inset-top)) 0 10px;
         margin-bottom: 10px;
+        background: var(--ds-canvas, #f8fafc);
     }
     .wtb-zone-start,
     .wtb-zone-end {
-        gap: 5px;
+        gap: 6px;
+    }
+    .wtb-zone-start {
+        flex: 1 1 auto;
     }
     .wtb-icon-btn,
     .wtb-cmd-trigger {
-        min-height: 32px;
-        padding: 5px 8px;
+        min-height: 36px;
+        min-width: 36px;
+        padding: 6px;
+        border-radius: 10px;
     }
     .wtb-title {
-        font-size: 13px;
+        font-size: 15px;
     }
-    .wtb-cmd-trigger {
-        min-width: 0;
+    #toggleSidebarBtn,
+    #workspaceCmdTrigger,
+    #workspaceFocusBtn {
+        display: none !important;
     }
     .wtb-cmd-trigger .wtb-cmd-label,
     .wtb-cmd-trigger .wtb-kbd,
@@ -312,44 +323,153 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
     }
 }
 
-/* Streamlined direct nav & subnav */
-.nav-direct-bar {
-    background: transparent !important;
-    border: none !important;
-    border-bottom: 1px solid var(--ds-border) !important;
-    border-radius: 0 !important;
-    padding: 0 0 10px !important;
-    margin-bottom: 12px !important;
+/* Home icon button & context-aware circular "+" switcher menu */
+.wtb-home-btn {
+    border-radius: 999px !important;
+    width: 38px;
+    height: 38px;
+    padding: 0 !important;
+    color: var(--ds-accent, #2563eb);
+    background: var(--ds-card, #ffffff);
+    border: 1px solid var(--ds-border, #e2e8f0);
 }
 
-.nav-direct-item {
-    background: transparent !important;
-    border: 1px solid transparent !important;
-    color: var(--ds-muted) !important;
-    font-weight: 600 !important;
-    padding: 6px 12px !important;
-    border-radius: var(--ds-radius-sm) !important;
+.wtb-plus-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.wtb-plus-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 999px;
+    border: 1px solid #2563eb;
+    background: #2563eb;
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.24);
+    transition: transform 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.wtb-plus-btn:hover {
+    background: #1d4ed8;
+}
+
+.wtb-plus-btn.is-open .wtb-plus-svg {
+    transform: rotate(45deg);
+}
+
+.wtb-plus-svg {
+    width: 20px;
+    height: 20px;
+    stroke: currentColor;
+    stroke-width: 2.35;
+    stroke-linecap: round;
+    fill: none;
+    transition: transform 0.18s ease;
+}
+
+.wtb-plus-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    inset-inline-end: 0;
+    min-width: 214px;
+    max-width: min(270px, calc(100vw - 24px));
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 6px;
+    box-shadow: 0 14px 34px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+    z-index: 1050;
+}
+
+.wtb-plus-menu-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.wtb-plus-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: none;
+    border-radius: 11px;
+    background: transparent;
+    color: #0f172a;
+    font-size: 13.5px;
+    font-weight: 600;
+    text-align: start;
+    cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.wtb-plus-item:hover {
+    background: #f1f5f9;
+}
+
+.wtb-plus-item.is-active {
+    background: #eff6ff;
+    color: #1d4ed8;
+    font-weight: 700;
+}
+
+.wtb-plus-item-icon {
+    font-size: 17px;
+    line-height: 1;
+    width: 24px;
+    text-align: center;
+    flex-shrink: 0;
+}
+
+.wtb-plus-item-label {
+    flex: 1 1 auto;
+    min-width: 0;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
-.nav-direct-item:hover {
-    background: var(--ds-surface) !important;
-    color: var(--ds-text) !important;
-    border-color: transparent !important;
+.wtb-plus-badge {
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: #ef4444;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
 }
 
-.nav-direct-item.active {
-    background: var(--ds-card) !important;
-    color: var(--ds-accent) !important;
-    border-color: var(--ds-border) !important;
-    box-shadow: var(--ds-shadow-sm);
+.wtb-plus-check {
+    width: 16px;
+    height: 16px;
+    stroke: #2563eb;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    fill: none;
+    flex-shrink: 0;
 }
 
-.nav-tabs {
-    background: transparent !important;
-    border: none !important;
-    padding: 0 0 8px !important;
-    gap: 6px !important;
+/* Remove horizontal open-tabs / chips bar and secondary switcher strip permanently */
+#navTabs,
+#navDirectGroupBar,
+.nav-tabs,
+.nav-direct-bar {
+    display: none !important;
 }
 
 .nav-tab {
@@ -2691,15 +2811,15 @@ body:has(#section-arena2:not(.hidden)) #invPanel {
 }
 
 @media (max-width: 767px) {
-    body:has(#section-arena2:not(.hidden)) #workspaceTopBar,
     body:has(#section-arena2:not(.hidden)) #navDirectGroupBar,
     body:has(#section-arena2:not(.hidden)) #navTabs,
-    body:has(#section-arena2:not(.hidden)) #studentWelcomeBanner {
+    body:has(#section-arena2:not(.hidden)) #studentWelcomeBanner,
+    body:has(#section-arena2:not(.hidden)) #ar2LobbyTabs {
         display: none !important;
     }
 
     body:has(#section-arena2:not(.hidden)) .app-layout .main-area {
-        padding: calc(12px + env(safe-area-inset-top)) 14px calc(96px + env(safe-area-inset-bottom)) !important;
+        padding: 0 14px calc(96px + env(safe-area-inset-bottom)) !important;
         background: #F8FAFC !important;
     }
 }
@@ -5916,6 +6036,30 @@ body:has(#section-aiAssistant:not(.hidden)) .main-area {
     }
     .pdf-quick-actions-grid {
         grid-template-columns: 1fr;
+    }
+}
+
+/* Both mobile & desktop: completely hide horizontal sub-tabs/tools bars so switching uses the single "+" menu */
+#section-projects .project-subnav,
+.project-subnav,
+#section-exams .ex-tabs,
+#section-arena2 #ar2LobbyTabs {
+    display: none !important;
+}
+
+#section-projects > .subtab-content {
+    margin-top: 0;
+}
+
+@media (min-width: 768px) {
+    .social-tabs {
+        display: none !important;
+    }
+}
+
+@media (max-width: 767px) {
+    .app-layout .main-area {
+        padding-top: 0 !important;
     }
 }
 
