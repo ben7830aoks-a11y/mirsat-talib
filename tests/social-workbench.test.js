@@ -96,4 +96,20 @@ test('unified المحادثات والأصدقاء workspace uses unclipped hea
     const hubJs = fs.readFileSync(path.join(__dirname, '..', 'app-hub-pages.js'), 'utf8');
     assert.match(hubJs, /id:\s*'social'[\s\S]*?action:\s*\(\)\s*=>\s*openCategory\('social'\)/);
     assert.match(hubJs, /if\s*\(catId === 'social'\)\s*\{[\s\S]*?hub\.classList\.add\('hidden'\)[\s\S]*?window\.openPrivateMessages\(/);
+
+    // Semantic icons: studyRoom uses collaborative whiteboard/presentation, projects uses Share2 with "مشاركة المشاريع"
+    const studyBtn = section.match(/<button[^>]*data-filter="studyRoom"[^>]*>([\s\S]*?)<\/button>/);
+    const projBtn = section.match(/<button[^>]*data-filter="projects"[^>]*>([\s\S]*?)<\/button>/);
+    assert.match(studyBtn[0], /aria-label="غرف المذاكرة"/);
+    assert.match(studyBtn[0], /title="غرف المذاكرة"/);
+    assert.match(studyBtn[1], /m7 21 5-5 5 5/);
+    assert.doesNotMatch(studyBtn[1], /M12 1a3 3/);
+    assert.match(projBtn[0], /aria-label="مشاركة المشاريع"/);
+    assert.match(projBtn[0], /title="مشاركة المشاريع"/);
+    assert.match(projBtn[1], /<circle cx="18" cy="5" r="3"/);
+    assert.doesNotMatch(projBtn[1], /M22 19a2 2/);
+
+    // Direct entry: openCategory('battles') skips intermediate hub cards and opens ساحة المعارك التعليمية directly
+    assert.match(hubJs, /id:\s*'battles'[\s\S]*?action:\s*\(\)\s*=>\s*openCategory\('battles'\)/);
+    assert.match(hubJs, /if\s*\(catId === 'battles'\)\s*\{[\s\S]*?hub\.classList\.add\('hidden'\)[\s\S]*?window\.openArenaV2\(/);
 });

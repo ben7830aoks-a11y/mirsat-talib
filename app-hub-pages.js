@@ -395,6 +395,22 @@
             window.scrollTo({ top: 0, behavior: 'smooth' });
             return;
         }
+        if (catId === 'battles') {
+            const hub = ensureHubContainer();
+            if (hub) hub.classList.add('hidden');
+            document.body.classList.remove('in-hub-view', 'in-hub-home');
+            window.__sspUserNavigated = true;
+            if (typeof window.openArenaV2 === 'function') {
+                window.openArenaV2(document.getElementById('navBattleArena'));
+            } else {
+                activateHubItem('navBattleArena');
+            }
+            if (typeof window.updateMobileNavActive === 'function') {
+                window.updateMobileNavActive();
+            }
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            return;
+        }
         const cat = CATEGORIES.find(c => c.id === catId);
         const hub = ensureHubContainer();
         if (!cat || !hub) return;
