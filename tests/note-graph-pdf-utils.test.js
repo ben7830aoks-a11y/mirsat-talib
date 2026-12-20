@@ -257,7 +257,7 @@ test('buildGraphNotePayload auto-generates lightweight SVG and preserves structu
     assert.doesNotMatch(cleanPdfHtml, /class="pdf-graph-formula"/);
     assert.doesNotMatch(cleanPdfHtml, /class="pdf-graph-physical-note"/);
     assert.match(cleanPdfHtml, /max-width:\s*718px/);
-    assert.match(cleanPdfHtml, /max-width:\s*none\s*!important/);
+    assert.match(cleanPdfHtml, /max-width:\s*100%\s*!important/);
 
     // Explicit full mode renders equation, result, and scale legend captions
     const fullNote = utils.normalizeNoteRecord({
@@ -493,7 +493,7 @@ test('Pipeline integration wiring exists in index.html, win-calc-graph.js, win-n
     assert.match(notesJs, /note-graph-float-bar/);
     assert.match(notesJs, /note-graph-size-badge/);
     assert.match(notesJs, /note-graph-inline-editor/);
-    assert.match(notesJs, /PRINTABLE_A4_WIDTH_PX/);
+    assert.match(notesJs, /DirectPdfBuilder/);
     assert.match(notesJs, /waitForArabicFonts/);
     assert.match(notesJs, /waitForImagesDecoded/);
     assert.match(notesJs, /exportAllNotesAsPDF/);
@@ -552,8 +552,7 @@ test('Pipeline integration wiring exists in index.html, win-calc-graph.js, win-n
     assert.match(stylesCss, /\.note-graph-svg-wrap svg[^}]*pointer-events:\s*none/);
     assert.match(stylesCss, /\.note-graph-img[^}]*pointer-events:\s*none/);
     assert.match(stylesCss, /\.note-graph-svg-wrap\.is-resized svg/);
-    assert.match(stylesCss, /\.pdf-graph-svg-wrap:not\(\.is-resized\) svg/);
-    assert.match(stylesCss, /\.pdf-graph-svg-wrap\.is-resized svg/);
+    assert.match(stylesCss, /\.note-graph-svg-wrap svg,\s*\.pdf-graph-svg-wrap svg/);
     assert.match(stylesCss, /break-inside:\s*avoid/);
     assert.match(stylesCss, /unicode-bidi:\s*isolate/);
 });

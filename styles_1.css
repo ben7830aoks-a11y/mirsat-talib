@@ -1534,8 +1534,20 @@ body.is-dragging-note-el .word-desk-canvas {
 }
 
 @media print {
+    html, body, #appScreen, .main-area, .main-section, .notes-layout, .word-editor-wrap, #wordRichEditor, #sspPrintOnlyHost, .ssp-pdf-root {
+        height: auto !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        overflow: visible !important;
+        background: #ffffff !important;
+    }
+    .sidebar, #workspaceTopBar, .mobile-bottom-nav, #mobileBottomNav, .ai-fab, #aiFab, #hubHomeView, #appHubContainer, .social-tabs, .note-toolbar, .notes-sidebar,
     .note-el-del-btn, .nt-grip, .ni-h, .ni-rot, .note-undo-bar, .graph-card-actions, .note-graph-float-bar, .note-graph-edit-btn, .note-graph-inline-editor, .note-graph-size-badge, .drag-ghost, .note-pdf-export-status, .no-print {
         display: none !important;
+    }
+    #sspPrintOnlyHost, .ssp-pdf-root, .pdf-note-block, .main-section, .notes-layout, .word-editor-wrap, .pdf-graph-stage, .note-graph-stage {
+        break-inside: auto !important;
+        page-break-inside: auto !important;
     }
     .note-graph-card,
     .note-graph-card.is-selected,
@@ -1559,12 +1571,13 @@ body.is-dragging-note-el .word-desk-canvas {
     }
     body.ssp-printing-pdf #sspPrintOnlyHost {
         display: block !important;
+        position: static !important;
         background: #ffffff !important;
         color: #0f172a !important;
         direction: rtl !important;
         width: 100% !important;
     }
-    .note-graph-stage, .note-graph-card, .pdf-graph-stage, .pdf-graph-card, .pdf-image-fallback-notice, .note-img, figure, table, tr, .katex-formula-block {
+    .note-graph-card, .pdf-graph-card, .pdf-image-fallback-notice, tr, .katex-formula-block {
         break-inside: avoid !important;
         page-break-inside: avoid !important;
     }
@@ -1573,13 +1586,7 @@ body.is-dragging-note-el .word-desk-canvas {
         height: auto !important;
         background: #ffffff !important;
     }
-    .note-graph-svg-wrap:not(.is-resized) svg, .pdf-graph-svg-wrap:not(.is-resized) svg {
-        max-width: none !important;
-        max-height: none !important;
-        background: #ffffff !important;
-    }
-    .note-graph-svg-wrap.is-resized svg, .pdf-graph-svg-wrap.is-resized svg {
-        width: 100% !important;
+    .note-graph-svg-wrap svg, .pdf-graph-svg-wrap svg {
         max-width: 100% !important;
         height: auto !important;
         background: #ffffff !important;

@@ -1353,7 +1353,84 @@
             if (acts.childNodes.length) bar.appendChild(acts);
         }
 
-        function openCleanPrintView(markupHtml, docTitle) {
+        function waitTwoAnimationFrames() {
+            return new Promise((resolve) => {
+                if (typeof requestAnimationFrame !== 'function') {
+                    setTimeout(resolve, 32);
+                    return;
+                }
+                requestAnimationFrame(() => requestAnimationFrame(resolve));
+            });
+        }
+
+        async function inlineCanvasesAndSvgsForPdf(rootEl, utils) {
+            if (!rootEl) return;
+            // 1. Convert any embedded <canvas> to PNG data URLs so html2canvas never drops them
+            const canvases = Array.from(rootEl.querySelectorAll('canvas'));
+            for (const canvas of canvases) {
+                if (!canvas.parentNode) continue;
+                let dataUrl = '';
+                try {
+                    if (utils && typeof utils.captureCanvasWithWhiteBg === 'function') {
+                        const res = utils.captureCanvasWithWhiteBg(canvas, { backgroundColor: '#FFFFFF' });
+                        if (res && res.ok && res.dataUrl) dataUrl = res.dataUrl;
+                    }
+                    if (!dataUrl && canvas.width > 0 && canvas.height > 0) {
+                        dataUrl = canvas.toDataURL('image/png');
+                    }
+                } catch (err) {
+                    console.warn('[PDF] Canvas conversion skipped (possibly tainted):', err);
+                }
+                if (dataUrl) {
+                    const img = document.createElement('img');
+                    img.src = dataUrl;
+                    img.alt = canvas.getAttribute('aria-label') || 'رسم بياني';
+                    img.style.cssText = 'max-width:100%;height:auto;display:block;margin:6px auto;background:#ffffff;';
+                    canvas.parentNode.replaceChild(img, canvas);
+                }
+            }
+
+            // 2. Convert inline <svg> math graphs to crisp PNG data URLs so html2canvas renders Arabic labels & cm grids reliably
+            if (utils && typeof utils.captureSvgWithWhiteBg === 'function') {
+                const svgs = Array.from(rootEl.querySelectorAll('.pdf-graph-svg-wrap svg, .note-graph-svg-wrap svg'));
+                for (const svg of svgs) {
+                    if (!svg.parentNode) continue;
+                    try {
+                        const res = await utils.captureSvgWithWhiteBg(svg, { backgroundColor: '#FFFFFF', format: 'image/png' });
+                        if (res && res.ok && res.dataUrl) {
+                            const img = document.createElement('img');
+                            img.src = res.dataUrl;
+                            img.alt = svg.getAttribute('aria-label') || 'منحنى رياضي';
+                            img.style.cssText = 'max-width:100%;width:100%;height:auto;display:block;margin:0 auto;background:#ffffff;';
+                            svg.parentNode.replaceChild(img, svg);
+                        }
+                    } catch (err) {
+                        console.warn('[PDF] SVG rasterization fallback kept inline SVG:', err);
+                    }
+                }
+            }
+
+            // 3. Mark external non-data/non-blob images as CORS-anonymous to prevent tainted canvases
+            const imgs = Array.from(rootEl.querySelectorAll('img'));
+            for (const img of imgs) {
+                const src = String(img.getAttribute('src') || '');
+                if (/^https?:\/\//i.test(src) && !img.getAttribute('crossorigin')) {
+                    try {
+                        const u = new URL(src, window.location.href);
+                        if (u.origin !== window.location.origin) {
+                            img.setAttribute('crossorigin', 'anonymous');
+                        }
+                    } catch (_) {}
+                }
+            }
+        }
+
+        async function openCleanPrintView(markupHtml, docTitle) {
+            if (!markupHtml || !String(markupHtml).trim()) {
+                console.warn('[openCleanPrintView] Aborted print: empty markup');
+                showToast('لا يوجد محتوى جاهز للطباعة', true);
+                return;
+            }
             const prev = document.getElementById('sspPrintOnlyHost');
             if (prev) prev.remove();
             const host = document.createElement('div');
@@ -1362,6 +1439,19 @@
             host.innerHTML = markupHtml;
             document.body.appendChild(host);
             document.body.classList.add('ssp-printing-pdf');
+
+            const utils = window.NoteGraphPdfUtils;
+            try {
+                if (utils && typeof utils.waitForArabicFonts === 'function') {
+                    await utils.waitForArabicFonts(3000);
+                } else if (document.fonts && document.fonts.ready) {
+                    await document.fonts.ready;
+                }
+                if (utils && typeof utils.waitForImagesDecoded === 'function') {
+                    await utils.waitForImagesDecoded(host, 4000);
+                }
+                await waitTwoAnimationFrames();
+            } catch (_) {}
 
             const cleanup = () => {
                 document.body.classList.remove('ssp-printing-pdf');
@@ -1389,127 +1479,52 @@
                 showToast('لا توجد ملاحظات لتصديرها', true);
                 return;
             }
-            // Exit any active selection/press/drag before flushing and building print markup
+            // Exit any active selection/press/drag before flushing
             if (typeof window.cancelActiveNoteDrag === 'function') window.cancelActiveNoteDrag();
             setSelectedGraphId(null);
-            // Keep active note edits flushed before reading notesList
             updateCurrentNoteContent();
 
             const docTitle = String(options.title || (list.length > 1 ? 'مجموعة ملاحظات مرساة طالب' : (list[0].title || 'مستند'))).trim();
             const safeName = `${docTitle.replace(/[\\/:*?"<>|]/g, '_') || 'document'}.pdf`;
             const retryFn = () => exportNotesCollectionAsPDF(targetNotes, options);
-            const utils = window.NoteGraphPdfUtils;
 
-            setPdfExportStatus('loading', '⏳ جاري تجهيز الخط العربي والمنحنيات لتصدير PDF...');
+            setPdfExportStatus('loading', '⏳ جاري إنشاء ملف PDF مباشرةً (تنزيل فوري)...');
             showToast('جاري تجهيز ملف PDF...');
 
-            let sandbox = null;
             try {
-                // 1. Wait for Arabic fonts (IBM Plex Sans Arabic / Cairo) so text shapes cleanly
-                if (utils && typeof utils.waitForArabicFonts === 'function') {
-                    await utils.waitForArabicFonts(4000);
+                const builder = window.DirectPdfBuilder;
+                if (!builder || typeof builder.exportNotesToPdf !== 'function') {
+                    throw new Error('أداة إنشاء PDF المباشر غير متاحة');
                 }
 
-                // 2. Build dedicated clean RTL print/PDF markup (white bg, isolated math, avoid page splits)
-                const markupHtml = (utils && typeof utils.buildPdfDocumentMarkup === 'function')
-                    ? utils.buildPdfDocumentMarkup(list, {
-                        title: docTitle,
-                        pageBreakBetweenNotes: Boolean(options.pageBreakBetweenNotes)
-                    })
-                    : `<div dir="rtl" style="font-family:'IBM Plex Sans Arabic',Tahoma,Arial,sans-serif;background:#fff;color:#0f172a;padding:24px;"><h1>${escapeHtml(docTitle)}</h1>${getCleanEditorHtmlForExport()}</div>`;
-
-                const printFallback = () => openCleanPrintView(markupHtml, docTitle);
-
-                // 3. Render in an offscreen fixed 190mm (718px at 96dpi) A4 printable-width container
-                // so SVG grids sized in physical cm map 1:1 to real centimeters on printed A4 paper.
-                const pdfWidthPx = (utils && Number(utils.PRINTABLE_A4_WIDTH_PX)) || 718;
-                sandbox = document.createElement('div');
-                sandbox.className = 'ssp-pdf-sandbox';
-                sandbox.setAttribute('dir', 'rtl');
-                sandbox.style.cssText = `position:fixed;left:-10000px;top:0;width:${pdfWidthPx}px;max-width:${pdfWidthPx}px;background:#ffffff;color:#0f172a;z-index:-1;pointer-events:none;`;
-                sandbox.innerHTML = markupHtml;
-                document.body.appendChild(sandbox);
-
-                // Ensure any protected /api/images/... sources are converted to safe blob URLs before decode
-                const imgEls = Array.from(sandbox.querySelectorAll('img'));
-                if (window.ImageServer && typeof window.ImageServer.fetchAuthorizedBlobUrl === 'function') {
-                    for (const img of imgEls) {
-                        const raw = img.getAttribute('src') || '';
-                        if (raw && typeof window.ImageServer.isProtectedApiMediaUrl === 'function' && window.ImageServer.isProtectedApiMediaUrl(raw)) {
-                            try {
-                                const blobUrl = await window.ImageServer.fetchAuthorizedBlobUrl(raw);
-                                if (blobUrl) img.setAttribute('src', blobUrl);
-                            } catch (_) {}
-                        }
-                    }
-                }
-
-                // 4. Await img.complete + img.decode() and substitute clear notices for any broken images
-                let imgReport = { total: 0, loaded: 0, failed: 0, failedItems: [] };
-                if (utils && typeof utils.waitForImagesDecoded === 'function') {
-                    imgReport = await utils.waitForImagesDecoded(sandbox, 6000);
-                }
-
-                if (typeof window.html2pdf !== 'function') {
-                    setPdfExportStatus('warn', '⚠️ مكتبة PDF غير متاحة حالياً — استخدم طباعة المتصفح لحفظ PDF بدقة RTL.', {
-                        onRetry: retryFn,
-                        onPrint: printFallback
-                    });
-                    printFallback();
-                    return;
-                }
-
-                setPdfExportStatus('loading', `⏳ جاري إنشاء صفحات PDF (${list.length} ${list.length > 1 ? 'ملاحظات' : 'ملاحظة'}${imgReport.loaded ? `، ${imgReport.loaded} صورة` : ''})...`);
-
-                await window.html2pdf().set({
-                    margin: [10, 10, 10, 10],
+                const result = await builder.exportNotesToPdf(list, {
+                    title: docTitle,
                     filename: safeName,
-                    image: { type: 'jpeg', quality: 0.94 },
-                    html2canvas: {
-                        scale: 2,
-                        useCORS: true,
-                        allowTaint: false,
-                        backgroundColor: '#ffffff',
-                        windowWidth: 794,
-                        scrollX: 0,
-                        scrollY: 0,
-                        letterRendering: false
-                    },
-                    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-                    pagebreak: {
-                        mode: ['css', 'legacy'],
-                        avoid: ['.pdf-graph-card', '.pdf-image-fallback-notice', '.katex-formula-block', '.note-callout', 'figure', '.note-img', 'table', 'tr']
-                    }
-                }).from(sandbox).save();
+                    pageBreakBetweenNotes: Boolean(options.pageBreakBetweenNotes)
+                });
 
-                if (imgReport.failed > 0) {
-                    setPdfExportStatus('warn', `✓ تم تصدير PDF بنجاح مع تعذر تضمين ${imgReport.failed} صورة (تم وضع تنبيه بديل مكانها).`, {
-                        onRetry: retryFn,
-                        onPrint: printFallback
+                const failedCount = (result && result.imgStats && result.imgStats.failed) || 0;
+                const pageCount = (result && result.pageCount) || 1;
+                if (failedCount > 0) {
+                    setPdfExportStatus('warn', `✓ تم تنزيل "${safeName}" (${pageCount} صفحة) مع تخطي ${failedCount} صورة غير متاحة.`, {
+                        onRetry: retryFn
                     });
-                    showToast(`تم تحميل PDF مع تنبيه حول ${imgReport.failed} صورة`, true);
+                    showToast(`تم تنزيل PDF (${pageCount} صفحة) مع تنبيه حول ${failedCount} صورة`, true);
                 } else {
-                    setPdfExportStatus('success', `✅ تم تصدير "${safeName}" بنجاح بدقة RTL عالية.`);
-                    showToast('تم تحميل المستند بصيغة PDF 📄');
+                    setPdfExportStatus('success', `✅ تم تنزيل "${safeName}" (${pageCount} صفحة) مباشرةً بدقة RTL عالية.`);
+                    showToast(`تم تنزيل ملف PDF مباشرةً (${pageCount} صفحة) 📄`);
                     setTimeout(() => {
                         const cur = document.getElementById('notePdfExportStatus');
                         if (cur && cur.classList.contains('is-success')) setPdfExportStatus('hidden');
                     }, 5000);
                 }
             } catch (err) {
-                console.error('[exportNoteAsPDF]', err);
+                console.error('[exportNotesCollectionAsPDF] PDF export failed:', err);
                 const msg = (err && err.message) ? err.message : 'تعذر إنشاء ملف PDF';
-                const utils2 = window.NoteGraphPdfUtils;
-                const fallbackMarkup = (utils2 && typeof utils2.buildPdfDocumentMarkup === 'function')
-                    ? utils2.buildPdfDocumentMarkup(list, { title: docTitle, pageBreakBetweenNotes: Boolean(options.pageBreakBetweenNotes) })
-                    : '';
-                setPdfExportStatus('error', `⚠️ فشل تصدير PDF (${msg}). يمكنك إعادة المحاولة أو الحفظ عبر طباعة المتصفح.`, {
-                    onRetry: retryFn,
-                    onPrint: fallbackMarkup ? (() => openCleanPrintView(fallbackMarkup, docTitle)) : (() => window.print())
+                setPdfExportStatus('error', `⚠️ فشل تصدير PDF (${msg}). لم يتم تنزيل ملف فارغ.`, {
+                    onRetry: retryFn
                 });
-                showToast('تعذر تصدير PDF — جرب إعادة المحاولة أو طباعة المتصفح', true);
-            } finally {
-                if (sandbox && sandbox.parentNode) sandbox.parentNode.removeChild(sandbox);
+                showToast(`فشل تصدير PDF: ${msg} — لم يتم تنزيل ملف فارغ`, true);
             }
         }
 

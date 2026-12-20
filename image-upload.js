@@ -121,13 +121,15 @@
         const clean = String(rawUrl || '').trim();
         if (!clean) return '';
         if (!isProtectedApiMediaUrl(clean)) return clean;
+        if (isStaticHostWithoutBackend()) return '';
 
-        if (authorizedBlobCache.has(clean)) {
-            return authorizedBlobCache.get(clean);
+        const targetUrl = clean.startsWith('/') ? apiUrl(clean) : clean;
+        if (authorizedBlobCache.has(targetUrl)) {
+            return authorizedBlobCache.get(targetUrl);
         }
 
         const { unauthenticated, res } = await fetchWithAuthRetry(
-            clean,
+            targetUrl,
             (headers) => ({ method: 'GET', headers }),
             {},
             { requireAuthToken: true }

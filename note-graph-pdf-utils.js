@@ -87,14 +87,24 @@
         return false;
     }
 
+    function isApiImagePathOrId(raw) {
+        const val = String(raw || '').trim();
+        return /^\/api\/(?:images|chat-images)\//i.test(val) || /^(?:im|img)_[a-zA-Z0-9_-]{8,40}$/.test(val);
+    }
+
     function resolveDisplayImageSrc(raw) {
         const val = String(raw || '').trim();
         if (!val) return '';
-        if (typeof window !== 'undefined' && window.ImageServer && typeof window.ImageServer.resolveUrl === 'function') {
-            const r = window.ImageServer.resolveUrl(val);
+        const imgServer = (typeof window !== 'undefined' && window.ImageServer) ? window.ImageServer : null;
+        if (isApiImagePathOrId(val) && imgServer && typeof imgServer.isStaticHostWithoutBackend === 'function' && imgServer.isStaticHostWithoutBackend()) {
+            return '';
+        }
+        if (imgServer && typeof imgServer.resolveUrl === 'function') {
+            const r = imgServer.resolveUrl(val);
             if (r) return r;
         }
-        if (/^(?:im|img)_[a-zA-Z0-9_-]{8,40}$/.test(val)) return '/api/images/' + val;
+        if (/^(?:im|img)_[a-zA-Z0-9_-]{8,40}$/.test(val)) return '';
+        if (/^\/api\/(?:images|chat-images)\//i.test(val)) return '';
         if (isValidPersistableImageSrc(val)) return val;
         if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(val)) return val;
         return '';
@@ -1380,7 +1390,7 @@
         const stageClass = `pdf-graph-stage align-${align}${canWrap ? ' is-wrap' : ''}`;
         const figureClass = `pdf-graph-card mode-${g.displayMode} align-${align}${hasCustomWidth ? ' is-resized' : ''}${isFree ? ' is-free-positioned' : ''}`;
 
-        return `<div class="${stageClass}" dir="ltr" style="width:100%;margin:14px 0;display:block;break-inside:avoid;page-break-inside:avoid;">
+        return `<div class="${stageClass}" dir="ltr" style="width:100%;margin:14px 0;display:block;break-inside:auto;page-break-inside:auto;overflow:visible;">
             <figure class="${figureClass}" dir="rtl" data-align="${align}" data-display-mode="${g.displayMode}"${hasCustomWidth ? ` data-width-pct="${widthPct}"` : ''}${isFree ? ` data-free="true" data-left-pct="${freeLeftPct}" data-top-px="${freeTopPx}"` : ''} style="${figureWidthCss}${placementCss}max-width:100%;${figureChromeCss}background:#ffffff;break-inside:avoid;page-break-inside:avoid;-webkit-column-break-inside:avoid;">
                 ${headerHtml}
                 ${formulaHtml}
@@ -1407,6 +1417,12 @@
             tmp.querySelectorAll('img').forEach(img => {
                 const orig = img.getAttribute('data-orig-src');
                 if (orig && isValidPersistableImageSrc(orig)) img.setAttribute('src', orig);
+                const curSrc = String(img.getAttribute('src') || '').trim();
+                if (isApiImagePathOrId(curSrc)) {
+                    // Defer API image src so mounting sandbox HTML never triggers a 404 on GitHub Pages
+                    img.setAttribute('data-pdf-api-src', curSrc);
+                    img.removeAttribute('src');
+                }
                 img.style.maxWidth = '100%';
                 img.style.height = 'auto';
                 img.style.background = '#FFFFFF';
@@ -1481,6 +1497,12 @@
                 padding: 12px 0;
                 width: 100%;
                 max-width: ${PRINTABLE_A4_WIDTH_PX}px;
+                height: auto !important;
+                min-height: 0 !important;
+                max-height: none !important;
+                overflow: visible !important;
+                break-inside: auto !important;
+                page-break-inside: auto !important;
                 margin: 0 auto;
                 word-wrap: break-word;
                 overflow-wrap: break-word;
@@ -1510,7 +1532,10 @@
                 margin-bottom: 22px;
                 padding-bottom: 16px;
                 border-bottom: 1px solid #e2e8f0;
-                break-inside: auto;
+                height: auto !important;
+                overflow: visible !important;
+                break-inside: auto !important;
+                page-break-inside: auto !important;
             }
             .pdf-note-block:last-child { border-bottom: none; margin-bottom: 0; }
             .pdf-note-head {
@@ -1553,8 +1578,8 @@
                 margin: 8px auto;
             }
             .pdf-graph-svg-wrap svg {
-                max-width: none !important;
-                max-height: none !important;
+                max-width: 100% !important;
+                height: auto !important;
                 flex-shrink: 0;
                 background: #ffffff !important;
                 display: block;
@@ -1583,7 +1608,7 @@
                 text-align: right;
             }
             .pdf-note-body tr { break-inside: avoid; page-break-inside: avoid; }
-            .pdf-graph-stage, .pdf-graph-card, .pdf-image-fallback-notice, .katex-formula-block, .note-callout, figure, .note-img {
+            .pdf-graph-card, .pdf-image-fallback-notice, .katex-formula-block, .note-callout {
                 break-inside: avoid !important;
                 page-break-inside: avoid !important;
             }
