@@ -312,6 +312,7 @@
         .word-page-header-meta {
             display: flex; justify-content: space-between; font-size: 11px; color: var(--sheet-muted);
             border-bottom: 1px solid var(--sheet-border); padding-bottom: 6px; margin-bottom: 18px;
+            direction: rtl; unicode-bidi: isolate; letter-spacing: 0;
         }
         .word-editor-surface {
             box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0;
@@ -321,9 +322,9 @@
         .word-editor-surface:empty::before {
             content: attr(data-placeholder); color: var(--sheet-muted); pointer-events: none;
         }
-        .word-editor-surface h1 { font-size: 24px; margin: 12px 0 8px; border-bottom: 2px solid var(--primary); padding-bottom: 4px; }
-        .word-editor-surface h2 { font-size: 19px; margin: 10px 0 6px; color: var(--primary); }
-        .word-editor-surface h3 { font-size: 16px; margin: 8px 0 4px; }
+        .word-editor-surface h1 { font-size: 24px; margin: 12px 0 8px; border-bottom: 2px solid var(--primary); padding-bottom: 4px; direction: rtl; unicode-bidi: isolate; letter-spacing: 0; }
+        .word-editor-surface h2 { font-size: 19px; margin: 10px 0 6px; color: var(--primary); direction: rtl; unicode-bidi: isolate; letter-spacing: 0; }
+        .word-editor-surface h3 { font-size: 16px; margin: 8px 0 4px; direction: rtl; unicode-bidi: isolate; letter-spacing: 0; }
         .word-editor-surface ul, .word-editor-surface ol { padding-inline-start: 26px; margin: 8px 0; }
         .word-editor-surface blockquote {
             border-inline-start: 4px solid var(--primary); background: rgba(59,130,246,0.08);

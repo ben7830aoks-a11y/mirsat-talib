@@ -490,5 +490,118 @@ test('snapshotDisconnectedHeadingsAsHighDpiImages converts disconnected Arabic h
     }
 });
 
+test('main top title (h1 / #wordDocHeaderTitle) always uses high-DPI RTL canvas snapshot even with letter-spacing 0 while preserving inline charts', () => {
+    const fakeCtx = {
+        scale() {},
+        clearRect() {},
+        fillRect() {},
+        strokeRect() {},
+        measureText: (t) => ({ width: t.length * 10 }),
+        fillText() {}
+    };
+
+    const h1 = {
+        tagName: 'H1',
+        id: '',
+        className: '',
+        textContent: 'موضوع الامتحان النموذجي (20 نقطة)',
+        style: {
+            letterSpacing: '0px',
+            fontSize: '24px',
+            fontWeight: '700',
+            fontFamily: '"IBM Plex Sans Arabic", sans-serif',
+            color: '#0f172a',
+            backgroundColor: '#eff6ff',
+            borderBottomWidth: '2px',
+            borderBottomColor: '#2563eb'
+        },
+        getBoundingClientRect: () => ({ width: 700, height: 48 }),
+        querySelector: () => null,
+        closest: () => null
+    };
+    const headerTitle = {
+        tagName: 'SPAN',
+        id: 'wordDocHeaderTitle',
+        className: '',
+        textContent: 'موضوع الامتحان النموذجي (20 نقطة)',
+        style: {
+            display: 'inline-block',
+            letterSpacing: '0px',
+            fontSize: '11px',
+            fontWeight: '600',
+            fontFamily: '"IBM Plex Sans Arabic", sans-serif',
+            color: '#64748b'
+        },
+        getBoundingClientRect: () => ({ width: 220, height: 18 }),
+        querySelector: () => null,
+        closest: () => null
+    };
+    const chartWrapperHeading = {
+        tagName: 'H2',
+        id: '',
+        className: '',
+        textContent: 'التمرين الرابع',
+        style: { letterSpacing: '0px' },
+        // Contains an inline chart -> must never be replaced
+        querySelector: (sel) => (sel.includes('svg') ? { tagName: 'SVG' } : null),
+        closest: () => null
+    };
+
+    const container = {
+        children: [headerTitle, h1, chartWrapperHeading],
+        replaceChild(newNode, oldNode) {
+            const idx = this.children.indexOf(oldNode);
+            if (idx !== -1) this.children[idx] = newNode;
+            newNode.parentNode = this;
+        },
+        insertBefore(newNode) {
+            this.children.push(newNode);
+        }
+    };
+    headerTitle.parentNode = container;
+    h1.parentNode = container;
+    chartWrapperHeading.parentNode = container;
+
+    global.document = {
+        createElement: (tag) => {
+            if (tag === 'canvas') {
+                return {
+                    width: 0,
+                    height: 0,
+                    getContext: () => fakeCtx,
+                    toDataURL: () => 'data:image/png;base64,MAINTITLEIMG'
+                };
+            }
+            return {
+                tagName: tag.toUpperCase(),
+                style: {},
+                attrs: {},
+                setAttribute(k, v) { this.attrs[k] = v; },
+                getAttribute(k) { return this.attrs[k] || ''; }
+            };
+        }
+    };
+
+    try {
+        const fakeRoot = {
+            querySelectorAll: (sel) => (sel.includes('h1') ? [headerTitle, h1, chartWrapperHeading] : [])
+        };
+        const state = builder.snapshotDisconnectedHeadingsAsHighDpiImages(fakeRoot);
+        assert.equal(state.snapshots.length, 2);
+        assert.equal(container.children[0].tagName, 'IMG');
+        assert.equal(container.children[0].style.display, 'inline-block');
+        assert.equal(container.children[1].tagName, 'IMG');
+        assert.equal(container.children[1].style.display, 'block');
+        assert.equal(container.children[2], chartWrapperHeading, 'element containing inline chart must stay intact');
+
+        state.restore();
+        assert.equal(container.children[0], headerTitle);
+        assert.equal(container.children[1], h1);
+    } finally {
+        delete global.document;
+    }
+});
+
+
 
 

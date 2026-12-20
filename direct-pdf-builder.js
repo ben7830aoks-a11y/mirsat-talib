@@ -320,6 +320,56 @@
         return { frozen, restore };
     }
 
+    const HEADING_TITLE_SELECTOR = 'h1, h2, h3, h4, h5, h6, [role="heading"], #wordDocHeaderTitle, .note-title, .note-graph-card-title, .pdf-doc-title, .ssp-pdf-doc-title, .exam-title, .exam-header-title, .sheet-header-banner';
+
+    function collectHeadingAndBannerNodes(rootEl) {
+        if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return [];
+        const seen = new Set();
+        const nodes = [];
+        const addNode = (n) => {
+            if (n && !seen.has(n)) {
+                seen.add(n);
+                nodes.push(n);
+            }
+        };
+
+        rootEl.querySelectorAll(HEADING_TITLE_SELECTOR).forEach(addNode);
+
+        // Also catch styled first-child title/header banners inside .word-editor-surface / #wordRichEditor
+        rootEl.querySelectorAll('.word-editor-surface, #wordRichEditor').forEach((editor) => {
+            const children = Array.from(editor.children || []);
+            for (const child of children) {
+                const text = String(child.textContent || '').trim();
+                if (!text) continue;
+                const tag = String(child.tagName || '').toUpperCase();
+                if (tag === 'H1' || tag === 'HEADER') {
+                    addNode(child);
+                } else if ((tag === 'DIV' || tag === 'P') && child.style) {
+                    const ta = child.style.textAlign || '';
+                    const bg = child.style.backgroundColor || child.style.background || '';
+                    const bb = child.style.borderBottom || '';
+                    const fs = parseFloat(child.style.fontSize || '0') || 0;
+                    if (ta === 'center' || fs >= 18 || (bg && bg !== 'transparent') || bb) {
+                        addNode(child);
+                    }
+                }
+                break;
+            }
+        });
+
+        return nodes;
+    }
+
+    function isMainTitleOrHeaderBanner(el) {
+        if (!el) return false;
+        const tag = String(el.tagName || '').toUpperCase();
+        if (tag === 'H1' || tag === 'HEADER') return true;
+        if (el.id === 'wordDocHeaderTitle') return true;
+        if (el.getAttribute && el.getAttribute('data-doc-title') === '1') return true;
+        const cls = String(el.className || '');
+        return /\b(?:pdf-doc-title|ssp-pdf-doc-title|exam-title|exam-header-title|sheet-header-banner|note-title)\b/.test(cls);
+    }
+
     function enforceArabicHeadingStyles(el) {
         if (!el || !el.style) return;
         if (typeof el.setAttribute === 'function') {
@@ -358,7 +408,16 @@
         const options = opts || {};
         const text = String((headingEl && headingEl.textContent) || '').trim();
         if (!text || !/[\u0600-\u06FF]/.test(text)) return false;
+        // Never touch elements containing inline charts, canvases, SVGs, images, or tables
+        if (typeof headingEl.querySelector === 'function' &&
+            headingEl.querySelector('svg, canvas, img, table, .note-graph-card, .note-graph-stage')) {
+            return false;
+        }
         if (options.forceHeadingCanvasSnapshot) return true;
+        if (isMainTitleOrHeaderBanner(headingEl)) return true;
+
+        const align = (cs && cs.textAlign) || (headingEl.style && headingEl.style.textAlign) || '';
+        if (align === 'center') return true;
 
         const ls = cs && cs.letterSpacing ? String(cs.letterSpacing).trim() : '0px';
         if (ls && ls !== 'normal') {
@@ -387,25 +446,34 @@
         if (!text) return null;
 
         const rect = typeof headingEl.getBoundingClientRect === 'function' ? headingEl.getBoundingClientRect() : null;
-        const width = Math.max(120, Math.ceil((rect && rect.width) || 680));
-        const fontSizePx = Math.max(12, parseFloat((cs && cs.fontSize) || '20') || 20);
+        const isInlineBox = cs && (cs.display === 'inline' || cs.display === 'inline-block');
+        const fontSizePx = Math.max(11, parseFloat((cs && cs.fontSize) || '20') || 20);
         const fontWeight = (cs && cs.fontWeight) || '700';
         const fontFamily = (cs && cs.fontFamily) || '"IBM Plex Sans Arabic", "Cairo", "Tajawal", sans-serif';
         const color = (cs && cs.color) || '#0f172a';
+        const bgColor = (cs && cs.backgroundColor) || 'transparent';
         const padTop = parseFloat((cs && cs.paddingTop) || '0') || 0;
-        const padBottom = parseFloat((cs && cs.paddingBottom) || '6') || 6;
+        const padBottom = parseFloat((cs && cs.paddingBottom) || (isInlineBox ? '0' : '6')) || (isInlineBox ? 0 : 6);
         const padLeft = parseFloat((cs && cs.paddingLeft) || '0') || 0;
         const padRight = parseFloat((cs && cs.paddingRight) || '0') || 0;
         const lineHeightPx = Math.max(Math.round(fontSizePx * 1.45), parseFloat((cs && cs.lineHeight) || '0') || Math.round(fontSizePx * 1.45));
         const borderBottomW = parseFloat((cs && cs.borderBottomWidth) || '0') || 0;
         const borderBottomColor = (cs && cs.borderBottomColor) || 'rgba(37, 99, 235, 0.25)';
+        const borderTopW = parseFloat((cs && cs.borderTopWidth) || '0') || 0;
+        const borderColor = (cs && cs.borderTopColor) || borderBottomColor;
+        const borderRadius = Math.max(0, parseFloat((cs && cs.borderRadius) || '0') || 0);
 
         const measureCanvas = document.createElement('canvas');
         const mctx = measureCanvas.getContext && measureCanvas.getContext('2d');
         if (!mctx) return null;
         mctx.font = `${fontWeight} ${fontSizePx}px ${fontFamily}`;
 
-        const maxLineW = Math.max(60, width - padLeft - padRight);
+        const measuredFullW = Math.ceil(mctx.measureText(text).width + padLeft + padRight + 4);
+        const width = isInlineBox
+            ? Math.max(40, Math.min(680, Math.ceil((rect && rect.width) || measuredFullW)))
+            : Math.max(120, Math.ceil((rect && rect.width) || 680));
+
+        const maxLineW = Math.max(40, width - padLeft - padRight);
         const words = text.split(' ');
         const lines = [];
         let cur = '';
@@ -423,7 +491,7 @@
 
         const height = Math.max(
             Math.ceil((rect && rect.height) || 0),
-            Math.ceil(padTop + lines.length * lineHeightPx + padBottom + borderBottomW)
+            Math.ceil(padTop + lines.length * lineHeightPx + padBottom + borderBottomW + borderTopW)
         );
         const dpr = 3;
         const canvas = document.createElement('canvas');
@@ -434,6 +502,28 @@
 
         ctx.scale(dpr, dpr);
         ctx.clearRect(0, 0, width, height);
+
+        const hasVisibleBg = bgColor && bgColor !== 'transparent' && bgColor !== 'rgba(0, 0, 0, 0)';
+        if (hasVisibleBg) {
+            ctx.fillStyle = bgColor;
+            if (borderRadius > 0 && typeof ctx.roundRect === 'function') {
+                ctx.beginPath();
+                ctx.roundRect(0, 0, width, height, Math.min(borderRadius, width / 2, height / 2));
+                ctx.fill();
+            } else {
+                ctx.fillRect(0, 0, width, height);
+            }
+        }
+
+        if (borderTopW > 0) {
+            ctx.strokeStyle = borderColor;
+            ctx.lineWidth = borderTopW;
+            ctx.strokeRect(borderTopW / 2, borderTopW / 2, width - borderTopW, height - borderTopW);
+        } else if (borderBottomW > 0) {
+            ctx.fillStyle = borderBottomColor;
+            ctx.fillRect(0, height - borderBottomW, width, borderBottomW);
+        }
+
         ctx.direction = 'rtl';
         ctx.textAlign = (cs && cs.textAlign === 'center') ? 'center' : ((cs && cs.textAlign === 'left') ? 'left' : 'right');
         ctx.textBaseline = 'middle';
@@ -445,18 +535,13 @@
             : (ctx.textAlign === 'left' ? padLeft : width - padRight);
 
         lines.forEach((line, idx) => {
-            const y = padTop + idx * lineHeightPx + lineHeightPx / 2;
+            const y = borderTopW + padTop + idx * lineHeightPx + lineHeightPx / 2;
             ctx.fillText(line, drawX, y);
         });
 
-        if (borderBottomW > 0) {
-            ctx.fillStyle = borderBottomColor;
-            ctx.fillRect(0, height - borderBottomW, width, borderBottomW);
-        }
-
         const dataUrl = canvas.toDataURL('image/png');
         if (!dataUrl || dataUrl === 'data:,' || !dataUrl.split(',')[1]) return null;
-        return { dataUrl, width, height };
+        return { dataUrl, width, height, isInlineBox };
     }
 
     function snapshotDisconnectedHeadingsAsHighDpiImages(rootEl, opts) {
@@ -464,7 +549,7 @@
         if (!rootEl || typeof rootEl.querySelectorAll !== 'function' || typeof document === 'undefined') {
             return { snapshots, restore: () => {} };
         }
-        const headings = Array.from(rootEl.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"]'));
+        const headings = collectHeadingAndBannerNodes(rootEl);
         for (const heading of headings) {
             if (heading.closest && heading.closest('[data-pdf-ignore]')) continue;
             const cs = typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
@@ -480,13 +565,15 @@
             img.alt = String(heading.textContent || '').trim();
             img.setAttribute('data-pdf-heading-snapshot', '1');
             img.setAttribute('data-pdf-temp', '1');
-            img.style.display = 'block';
+            img.style.display = rendered.isInlineBox ? 'inline-block' : 'block';
             img.style.width = `${rendered.width}px`;
             img.style.maxWidth = '100%';
             img.style.height = `${rendered.height}px`;
             img.style.objectFit = 'contain';
-            img.style.marginTop = (cs && cs.marginTop) || '18px';
-            img.style.marginBottom = (cs && cs.marginBottom) || '8px';
+            img.style.marginTop = (cs && cs.marginTop) || (rendered.isInlineBox ? '0px' : '12px');
+            img.style.marginBottom = (cs && cs.marginBottom) || (rendered.isInlineBox ? '0px' : '8px');
+            if (cs && cs.marginLeft) img.style.marginLeft = cs.marginLeft;
+            if (cs && cs.marginRight) img.style.marginRight = cs.marginRight;
 
             const parent = heading.parentNode;
             const nextSibling = heading.nextSibling;
@@ -636,9 +723,12 @@
             }
         });
 
-        // Enforce dir="rtl", unicode-bidi: isolate, and letter-spacing: 0 on heading elements in the export clone
-        cloned.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"], .note-title, .note-graph-card-title, .pdf-doc-title').forEach((heading) => {
+        // Enforce dir="rtl", unicode-bidi: isolate, and letter-spacing: 0 on heading, title & header banner elements in the export clone
+        collectHeadingAndBannerNodes(cloned).forEach((heading) => {
             enforceArabicHeadingStyles(heading);
+        });
+        cloned.querySelectorAll('.word-page-header-meta').forEach((meta) => {
+            enforceArabicHeadingStyles(meta);
         });
 
         // Prevent free-positioned cards from overflowing the 794px sheet edge
