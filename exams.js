@@ -970,6 +970,51 @@
         }
     };
 
+    window.applyExFilters = function () {
+        const rawSearch = String(($('exSearch') && $('exSearch').value) || '').trim();
+        if ($('exPersonIdInput')) {
+            $('exPersonIdInput').value = isLikelyIdQuery(rawSearch) ? sanitizeAcctId(rawSearch) : '';
+        }
+        renderPersonSummary();
+        render();
+        const controlsBar = $('exUnifiedControlsBar');
+        const filtersBtn = $('exFiltersToggleBtn');
+        if (controlsBar) {
+            controlsBar.classList.remove('is-open');
+            controlsBar.classList.add('is-collapsed');
+        }
+        if (filtersBtn) {
+            filtersBtn.setAttribute('aria-expanded', 'false');
+            filtersBtn.classList.remove('is-active');
+        }
+    };
+
+    window.resetExFilters = function () {
+        const yearEl = $('exYear');
+        const specEl = $('exSpec');
+        const subjectEl = $('exSubject');
+        const filterEl = $('exFilter');
+        const searchEl = $('exSearch');
+        const legacyIdEl = $('exPersonIdInput');
+        const defaultYear = Object.keys(YEARS)[0] || 'y1';
+        const defaultSpec = Object.keys(SPECS)[0] || 'info';
+        const defaultSubject = Object.keys(SUBJECTS)[0] || 'algebra';
+        const academicChanged = Boolean(
+            (yearEl && yearEl.value !== defaultYear) ||
+            (specEl && specEl.value !== defaultSpec) ||
+            (subjectEl && subjectEl.value !== defaultSubject)
+        );
+        if (yearEl) yearEl.value = defaultYear;
+        if (specEl) specEl.value = defaultSpec;
+        if (subjectEl) subjectEl.value = defaultSubject;
+        if (filterEl) filterEl.value = 'all';
+        if (searchEl) searchEl.value = '';
+        if (legacyIdEl) legacyIdEl.value = '';
+        renderPersonSummary();
+        if (academicChanged) load();
+        else render();
+    };
+
     window.toggleTeacherMode = function () {
         const cur = localStorage.getItem('ssp_teacher_mode') === '1';
         localStorage.setItem('ssp_teacher_mode', cur ? '0' : '1');

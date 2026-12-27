@@ -1931,24 +1931,53 @@
                         <button type="button" class="ex-tab hidden" role="tab" aria-selected="false" id="exTabTeacher" data-view="teacher" onclick="exSetView('teacher')">أستاذ وتصحيح</button>
                     </div>
 
-                    <div id="exUnifiedControlsBar" class="ex-controls-bar is-collapsed">
-                        <div class="ex-filters-academic">
-                            <select id="exYear" class="ex-select" aria-label="السنة الدراسية" onchange="exLoad()"></select>
-                            <select id="exSpec" class="ex-select" aria-label="التخصص" onchange="exLoad()"></select>
-                            <select id="exSubject" class="ex-select" aria-label="المادة" onchange="exLoad()"></select>
-                            <select id="exFilter" class="ex-select ex-filter-select" aria-label="تصفية التمارين" onchange="exFilterChanged()">
-                                <option value="all">كل التمارين</option>
-                                <option value="todo">لم أحلّها</option>
-                                <option value="done">حللتها</option>
-                                <option value="pending">بانتظار المراجعة</option>
-                                <option value="mine">شاركتها أنا</option>
-                            </select>
+                    <div id="exUnifiedControlsBar" class="ex-controls-bar ex-filters-panel is-collapsed" role="region" aria-label="خيارات البحث والفلترة">
+                        <div class="ex-filters-panel-head">
+                            <div class="ex-filters-panel-title">
+                                <svg class="ex-filters-funnel-svg" viewBox="0 0 24 24" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                                <span>خيارات البحث والفلترة</span>
+                            </div>
+                            <button type="button" id="exFiltersResetBtn" class="ex-filters-reset-btn" onclick="resetExFilters()">
+                                <span>إعادة تعيين</span>
+                                <svg class="ex-filters-reset-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+                            </button>
                         </div>
+
                         <div class="ex-unified-search" id="exPersonSearchBar">
                             <svg class="ex-search-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                             <input id="exSearch" type="search" class="ex-unified-search-input" aria-label="بحث بالعنوان أو المعرّف" placeholder="بحث بالعنوان أو المعرّف..." oninput="onExUnifiedSearchInput(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();triggerExUnifiedSearch();}">
                             <button type="button" id="exPersonIdClearBtn" class="ex-id-clear-btn hidden" aria-label="مسح البحث" onclick="clearExPersonId()">✕</button>
                         </div>
+
+                        <div class="ex-filters-academic">
+                            <div class="ex-filter-field">
+                                <label class="ex-filter-field-label" for="exYear">السنة الدراسية</label>
+                                <select id="exYear" class="ex-select" aria-label="السنة الدراسية" onchange="exLoad()"></select>
+                            </div>
+                            <div class="ex-filter-field">
+                                <label class="ex-filter-field-label" for="exSpec">التخصص</label>
+                                <select id="exSpec" class="ex-select" aria-label="التخصص" onchange="exLoad()"></select>
+                            </div>
+                            <div class="ex-filter-field">
+                                <label class="ex-filter-field-label" for="exSubject">المادة</label>
+                                <select id="exSubject" class="ex-select" aria-label="المادة" onchange="exLoad()"></select>
+                            </div>
+                            <div class="ex-filter-field">
+                                <label class="ex-filter-field-label" for="exFilter">كل التمارين / الحالة</label>
+                                <select id="exFilter" class="ex-select ex-filter-select" aria-label="تصفية التمارين" onchange="exFilterChanged()">
+                                    <option value="all">كل التمارين</option>
+                                    <option value="todo">لم أحلّها</option>
+                                    <option value="done">حللتها</option>
+                                    <option value="pending">بانتظار المراجعة</option>
+                                    <option value="mine">شاركتها أنا</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <button type="button" id="exFiltersApplyBtn" class="ex-filters-apply-btn" onclick="applyExFilters()">
+                            <svg class="ex-filters-apply-svg" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                            <span>تطبيق الفلاتر</span>
+                        </button>
                     </div>
 
                     <div id="exPersonSummaryBar" class="ex-person-summary hidden" aria-live="polite"></div>
