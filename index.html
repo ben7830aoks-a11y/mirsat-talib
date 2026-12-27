@@ -1907,6 +1907,9 @@
                 <div class="ex-wrap">
                     <div class="ex-section-head">
                         <div class="ex-section-title-group">
+                            <span class="ex-head-icon-badge" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 14l2 2 4-4"/></svg>
+                            </span>
                             <h3 class="ex-section-title">التمارين والاختبارات</h3>
                         </div>
                         <div class="ex-head-actions">
@@ -1997,6 +2000,18 @@
                                     <button type="button" class="word-tool-btn" onclick="closeExPublishModal()" style="background:#f1f5f9; color:#0f172a; min-height:40px; padding:8px 16px;">إلغاء</button>
                                     <button type="button" id="exPublishSubmitBtn" class="ex-btn-primary" onclick="submitExPublishModal()">نشر التمرين الآن</button>
                                 </div>
+                            </div>
+                        </div>
+
+                        <!-- نافذة عرض تفاصيل التمرين (تُفتح حصراً من قائمة ⋮) -->
+                        <div id="exDetailsModal" class="ex-grading-modal hidden" role="dialog" aria-modal="true" aria-labelledby="exDetailsModalTitle" onclick="if(event.target === this) closeExDetailsModal()">
+                            <div class="ex-grading-dialog ex-details-dialog" onclick="event.stopPropagation()">
+                                <div class="ex-dialog-head">
+                                    <div id="exDetailsModalTitle" class="ex-details-modal-title">تفاصيل التمرين</div>
+                                    <button type="button" class="word-tool-btn" onclick="closeExDetailsModal()" style="min-height:36px; padding:6px 12px; font-size:12px;">✕ إغلاق</button>
+                                </div>
+                                <div id="exDetailsModalBody" class="ex-dialog-body"></div>
+                                <div id="exDetailsModalFoot" class="ex-dialog-foot"></div>
                             </div>
                         </div>
                     </div>

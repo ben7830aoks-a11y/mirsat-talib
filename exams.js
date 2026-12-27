@@ -93,6 +93,8 @@
     const inFlightOps = new Set();
     const likesData = {};        // exId -> { count: number, liked: boolean }
     const LS_EX_LIKES = 'ssp_ex_local_likes_v1';
+    const LS_EX_PINNED = 'ssp_ex_local_pinned_v1';
+    const LS_EX_SOLVED = 'ssp_ex_local_solved_v1';
 
     // Facebook-style comments & nested replies draft state (kept strictly inside module, accessed via window handlers)
     const commentsData = {};     // exId -> array of comments (each has replies array)
@@ -502,6 +504,51 @@
         }
     }
 
+    function formatPublishDateTime(timestamp) {
+        const t = Number(timestamp);
+        if (!t) return '';
+        try {
+            const d = new Date(t);
+            const datePart = d.toLocaleDateString('ar-DZ', { day: 'numeric', month: 'long', year: 'numeric' });
+            const timePart = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+            return `${datePart}، ${timePart}`;
+        } catch (_) {
+            return '';
+        }
+    }
+
+    function loadLocalBoolMap(key) {
+        try {
+            const raw = localStorage.getItem(key);
+            const parsed = raw ? JSON.parse(raw) : {};
+            return parsed && typeof parsed === 'object' ? parsed : {};
+        } catch (_) {
+            return {};
+        }
+    }
+
+    function saveLocalBoolMap(key, map) {
+        try {
+            localStorage.setItem(key, JSON.stringify(map || {}));
+        } catch (_) {}
+    }
+
+    function isExercisePinned(it) {
+        if (!it) return false;
+        const localMap = loadLocalBoolMap(LS_EX_PINNED);
+        if (typeof localMap[it.id] === 'boolean') return localMap[it.id];
+        return Boolean(it.pinned);
+    }
+
+    function isExerciseSolved(it) {
+        if (!it) return false;
+        const res = attempted[it.id];
+        if (res && res.solved === true) return true;
+        if (res && res.score !== undefined && !res.manualUnsolved) return true;
+        const localMap = loadLocalBoolMap(LS_EX_SOLVED);
+        return Boolean(localMap[it.id]);
+    }
+
     function detachCommentListeners() {
         activeCommentRefs.forEach(({ ref, cb }) => {
             try { ref.off('value', cb); } catch (_) {}
@@ -579,6 +626,7 @@
                             statement: v.statement || '',
                             solution: v.solution || '',
                             verified: !!v.verified,
+                            pinned: !!v.pinned,
                             source: v.source || 'platform',
                             createdBy: v.createdBy || '',
                             teacherId: v.teacherId || '',
@@ -726,13 +774,16 @@
                     : [it.teacherId, it.authorId, it.createdBy].some(v => String(v || '').toUpperCase().includes(qId));
                 if (!idMatch) return false;
             }
-            const res = attempted[it.id];
-            const done = res && res.score !== undefined;
+            const done = isExerciseSolved(it);
             if (f === 'todo' && done) return false;
             if (f === 'done' && !done) return false;
             if (f === 'mine' && it.createdBy !== uid()) return false;
             if (f === 'pending' && it.verified) return false;
             return true;
+        }).sort((a, b) => {
+            const pinDiff = (isExercisePinned(b) ? 1 : 0) - (isExercisePinned(a) ? 1 : 0);
+            if (pinDiff !== 0) return pinDiff;
+            return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
         });
     }
 
@@ -958,14 +1009,16 @@
 
     function updateLikeDom(exId) {
         const btn = $('ex-like-btn-' + exId);
-        const countEl = $('ex-like-count-' + exId);
         const state = getLikeState(exId);
         if (btn) {
+            const count = Math.max(0, Number(state.count) || 0);
+            const label = count > 0
+                ? (state.liked ? `إلغاء الإعجاب (${count})` : `إعجاب (${count})`)
+                : (state.liked ? 'إلغاء الإعجاب' : 'إعجاب');
             btn.classList.toggle('is-liked', Boolean(state.liked));
             btn.setAttribute('aria-pressed', state.liked ? 'true' : 'false');
-        }
-        if (countEl) {
-            countEl.textContent = String(Math.max(0, Number(state.count) || 0));
+            btn.setAttribute('aria-label', label);
+            btn.setAttribute('title', label);
         }
     }
 
@@ -1026,10 +1079,12 @@
 
     function updateCommentsThreadDom(exId) {
         const listEl = $('ex-comments-list-' + exId);
-        const countEl = $('ex-comments-count-' + exId);
+        const toggleEl = $('ex-comments-toggle-' + exId);
         const exComms = commentsData[exId] || [];
-        if (countEl) {
-            countEl.textContent = String(exComms.length);
+        if (toggleEl) {
+            const label = exComms.length > 0 ? `تعليق (${exComms.length})` : 'تعليق';
+            toggleEl.setAttribute('aria-label', label);
+            toggleEl.setAttribute('title', label);
         }
         if (listEl) {
             listEl.innerHTML = buildCommentsListHtml(exId);
@@ -1254,19 +1309,13 @@
             return;
         }
         const total = items.length;
-        const solvedCount = items.filter(it => attempted[it.id] && attempted[it.id].score !== undefined).length;
+        const solvedCount = items.filter(it => isExerciseSolved(it)).length;
         const pct = Math.round((solvedCount / total) * 100);
 
         banner.classList.remove('hidden');
         banner.innerHTML = `
-            <div class="ex-progress-info">
-                <div class="ex-progress-top">
-                    <span class="ex-progress-title">تقدمك في المادة</span>
-                    <span class="ex-progress-ratio" dir="ltr">${solvedCount} / ${total} (${pct}%)</span>
-                </div>
-                <div class="ex-progress-track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">
-                    <div class="ex-progress-fill" style="width:${pct}%"></div>
-                </div>
+            <div class="ex-progress-pill" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="تقدمك في المادة">
+                <span class="ex-progress-ratio" dir="ltr">${solvedCount} / ${total} (${pct}%)</span>
             </div>
         `;
     }
@@ -1334,24 +1383,19 @@
         const specLabel = SPECS[cur.s] || 'إعلام آلي';
         const subjectLabel = SUBJECTS[cur.sub] || 'جبر';
         const myInitial = getDisplayName().charAt(0) || 'ط';
+        const myUid = uid();
 
         shown.forEach(it => {
             const card = document.createElement('article');
             card.className = 'ex-card ex-post-card';
+            card.dataset.exId = String(it.id || '');
 
             const authorName = it.studentName
                 ? it.studentName
                 : (it.verified ? 'مرساة طالب' : 'طالب');
-            const avatarChar = String(authorName || 'م').charAt(0);
-            const verifiedIcon = it.verified
-                ? '<span class="ex-verified-tick" title="تمرين معتمد" aria-label="معتمد">✓</span>'
-                : '<span class="ex-pending-dot">بانتظار الاعتماد</span>';
-            const timeLabel = it.createdAt ? formatRelativeTime(it.createdAt) : 'منشور تعليمي';
-            const shortId = String(it.teacherId || it.authorId || it.id || '').replace(/^#/, '').toUpperCase().slice(0, 8);
-
-            const metaItems = [timeLabel, `${levelLabel} · ${specLabel}`];
-            if (it.createdBy && it.createdBy === uid()) metaItems.push('مشاركتي');
-
+            const publishDateTime = formatPublishDateTime(it.createdAt) || formatRelativeTime(it.createdAt);
+            const pinned = isExercisePinned(it);
+            const solved = isExerciseSolved(it);
             const res = attempted[it.id];
             const scoreBadge = res && res.score !== undefined
                 ? `<span class="ex-score-chip">${res.score} / 20</span>`
@@ -1368,102 +1412,125 @@
                 ? `<div id="ex-refsol-${esc(it.id)}" class="ex-refsol-drawer ${isRefOpen ? '' : 'hidden'}">
                     <div class="ex-refsol-head">
                         <span>الحل المرجعي</span>
-                        <button type="button" class="ex-refsol-solve-link" onclick="openExSolveModal('${esc(it.id)}')">✍️ حل هذا التمرين الآن ←</button>
+                        <button type="button" class="ex-refsol-solve-link" onclick="openExSolveModal('${esc(it.id)}')">حل هذا التمرين الآن ←</button>
                     </div>
                     ${it.solution ? `<div class="ex-refsol-text">${formatExMathText(it.solution)}</div>` : ''}
                     ${solPics.length ? `<div class="ex-refsol-pics">${solPics.map(src => `<img class="ex-pic" ${renderSafeImgAttr(src)} alt="صورة الحل المرجعي" loading="lazy" onclick="openExImageLightbox('${esc(src)}')" style="cursor:zoom-in;" onerror="window.exHandleImgError(this)">`).join('')}</div>` : ''}
                 </div>`
                 : '';
 
-            let teacherActions = '';
-            if (isTeacherMode && !it.verified) {
-                const isConfirmDel = pendingDeleteId === it.id;
-                teacherActions = `<div class="ex-mod-actions">
-                    <button type="button" class="ex-btn-primary ex-btn-sm" onclick="exTeacherApprove('${esc(it.id)}')">اعتماد ونشر التمرين</button>
-                    ${isConfirmDel
-                        ? `<button type="button" class="ex-btn-danger ex-btn-sm" onclick="exTeacherDelete('${esc(it.id)}', true)">تأكيد الحذف</button>
-                           <button type="button" class="ex-btn-ghost ex-btn-sm" onclick="exTeacherCancelDelete()">إلغاء</button>`
-                        : `<button type="button" class="ex-btn-ghost ex-btn-sm" onclick="exTeacherDelete('${esc(it.id)}')">حذف</button>`}
-                </div>`;
-            }
-
             const exComms = commentsData[it.id] || [];
             const commDraft = getCommentDraft(it.id);
             const hasDraft = Boolean((commDraft.text && commDraft.text.trim()) || (commDraft.images && commDraft.images.length));
             const isOpen = openCommentThreads.has(it.id) || hasDraft;
             const likeState = getLikeState(it.id);
+            const likeCount = Math.max(0, Number(likeState.count) || 0);
+            const likeLabel = likeCount > 0
+                ? (likeState.liked ? `إلغاء الإعجاب (${likeCount})` : `إعجاب (${likeCount})`)
+                : (likeState.liked ? 'إلغاء الإعجاب' : 'إعجاب');
+            const commLabel = exComms.length > 0 ? `تعليق (${exComms.length})` : 'تعليق';
 
-            const refSolUtilityHtml = hasRefSol
-                ? `<div class="ex-utility-row">
-                    <button type="button" id="ex-refsol-btn-${esc(it.id)}" class="ex-refsol-toggle-btn ${isRefOpen ? 'is-active' : ''}" aria-expanded="${isRefOpen ? 'true' : 'false'}" onclick="exToggleRefSolution('${esc(it.id)}')">
-                        <svg class="ex-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2h6c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"/></svg>
-                        <span>الحل المرجعي</span>
-                    </button>
-                </div>`
-                : '';
+            const canModerate = Boolean(isTeacherMode);
+            const canDelete = Boolean(isTeacherMode || (it.createdBy && myUid && it.createdBy === myUid));
+            const isConfirmDel = pendingDeleteId === it.id;
+
+            const safeId = esc(it.id);
+            const menuItemsHtml = `
+                <button type="button" class="ex-card-menu-item" role="menuitem" onclick="closeAllExCardMenus(); openExDetailsModal('${safeId}');">
+                    <svg class="ex-menu-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                    <span>عرض التفاصيل</span>
+                </button>
+                <button type="button" class="ex-card-menu-item" role="menuitem" onclick="closeAllExCardMenus(); exTogglePin('${safeId}');">
+                    <svg class="ex-menu-svg" viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="17" x2="12" y2="22"/><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"/></svg>
+                    <span>${pinned ? 'إلغاء تثبيت المنشور' : 'تثبيت المنشور'}</span>
+                </button>
+                <button type="button" class="ex-card-menu-item is-solve-item" role="menuitem" onclick="closeAllExCardMenus(); exToggleSolved('${safeId}');">
+                    <svg class="ex-menu-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+                    <span>${solved ? 'إلغاء حالة الحل' : 'تحديد كمحلول'}</span>
+                </button>
+                ${canModerate ? `
+                <button type="button" class="ex-card-menu-item" role="menuitem" onclick="closeAllExCardMenus(); exTeacherTogglePublish('${safeId}');">
+                    <svg class="ex-menu-svg" viewBox="0 0 24 24" aria-hidden="true">${it.verified
+                        ? '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>'
+                        : '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>'}</svg>
+                    <span>${it.verified ? 'إلغاء النشر' : 'نشر المنشور'}</span>
+                </button>` : ''}
+                ${canDelete ? (isConfirmDel
+                    ? `<button type="button" class="ex-card-menu-item is-danger" role="menuitem" onclick="closeAllExCardMenus(); exTeacherDelete('${safeId}', true);">
+                        <svg class="ex-menu-svg" viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                        <span>تأكيد حذف المنشور</span>
+                    </button>`
+                    : `<button type="button" class="ex-card-menu-item is-danger" role="menuitem" onclick="exTeacherDelete('${safeId}', false, event);">
+                        <svg class="ex-menu-svg" viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                        <span>حذف المنشور</span>
+                    </button>`) : ''}
+            `;
 
             const actionBarHtml = `
-                <div class="ex-post-actions" role="group" aria-label="تفاعلات التمرين">
-                    <button type="button" id="ex-like-btn-${esc(it.id)}" class="ex-post-action-btn ${likeState.liked ? 'is-liked' : ''}" aria-pressed="${likeState.liked ? 'true' : 'false'}" onclick="exToggleLike('${esc(it.id)}')">
+                <div class="ex-post-actions" role="group" aria-label="تفاعلات المنشور">
+                    <button type="button" id="ex-like-btn-${safeId}" class="ex-post-action-btn is-like ${likeState.liked ? 'is-liked' : ''}" aria-pressed="${likeState.liked ? 'true' : 'false'}" aria-label="${esc(likeLabel)}" title="${esc(likeLabel)}" onclick="exToggleLike('${safeId}')">
                         <svg class="ex-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"/><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>
-                        <span>أعجبني</span>
-                        <span id="ex-like-count-${esc(it.id)}" class="ex-action-count">${Math.max(0, Number(likeState.count) || 0)}</span>
                     </button>
-                    <button type="button" id="ex-comments-toggle-${esc(it.id)}" class="ex-post-action-btn ${isOpen ? 'is-active' : ''}" aria-expanded="${isOpen ? 'true' : 'false'}" onclick="exToggleCommentsThread('${esc(it.id)}')">
+                    <span class="ex-action-divider" aria-hidden="true"></span>
+                    <button type="button" id="ex-comments-toggle-${safeId}" class="ex-post-action-btn is-comment ${isOpen ? 'is-active' : ''}" aria-expanded="${isOpen ? 'true' : 'false'}" aria-label="${esc(commLabel)}" title="${esc(commLabel)}" onclick="exToggleCommentsThread('${safeId}')">
                         <svg class="ex-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
-                        <span>تعليق</span>
-                        <span id="ex-comments-count-${esc(it.id)}" class="ex-action-count">${exComms.length}</span>
                     </button>
-                    <button type="button" class="ex-post-action-btn" onclick="exShareExercise('${esc(it.id)}')">
+                    <span class="ex-action-divider" aria-hidden="true"></span>
+                    <button type="button" class="ex-post-action-btn is-share" aria-label="مشاركة" title="مشاركة" onclick="exShareExercise('${safeId}')">
                         <svg class="ex-action-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-                        <span>مشاركة</span>
                     </button>
                 </div>
             `;
 
             const commentsDrawerHtml = `
-                <div id="ex-comments-body-${esc(it.id)}" class="ex-comments-drawer ${isOpen ? '' : 'hidden'}">
-                    <div id="ex-comments-list-${esc(it.id)}" class="ex-comments-scroll">
+                <div id="ex-comments-body-${safeId}" class="ex-comments-drawer ${isOpen ? '' : 'hidden'}">
+                    <div id="ex-comments-list-${safeId}" class="ex-comments-scroll">
                         ${buildCommentsListHtml(it.id)}
                     </div>
                     <div class="ex-fb-composer">
                         <div class="ex-comment-avatar ex-composer-avatar" aria-hidden="true">${esc(myInitial)}</div>
-                        <input type="text" id="ex-comment-input-${esc(it.id)}" class="ex-comment-input" placeholder="اكتب تعليقاً أو أرفق حلك..." value="${esc(commDraft.text || '')}" oninput="exCommentTextChanged('${esc(exId_safe(it.id))}', this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();exSubmitComment('${esc(exId_safe(it.id))}');}">
+                        <input type="text" id="ex-comment-input-${safeId}" class="ex-comment-input" placeholder="اكتب تعليقاً أو أرفق حلك..." value="${esc(commDraft.text || '')}" oninput="exCommentTextChanged('${esc(exId_safe(it.id))}', this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();exSubmitComment('${esc(exId_safe(it.id))}');}">
                         <label class="ex-composer-photo-btn" title="إرفاق صورة">
                             <svg class="ex-action-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3"/></svg>
-                            <input type="file" accept="image/*" multiple hidden onchange="exCommentAddImgs('${esc(it.id)}', this.files); this.value='';">
+                            <input type="file" accept="image/*" multiple hidden onchange="exCommentAddImgs('${safeId}', this.files); this.value='';">
                         </label>
-                        <button type="button" id="ex-comment-submit-${esc(it.id)}" class="ex-btn-primary ex-btn-sm" onclick="exSubmitComment('${esc(it.id)}')">إرسال</button>
+                        <button type="button" id="ex-comment-submit-${safeId}" class="ex-btn-primary ex-btn-sm" onclick="exSubmitComment('${safeId}')">إرسال</button>
                     </div>
-                    <div id="ex-comment-preview-${esc(it.id)}">${renderCommentPreviewHtml(it.id)}</div>
+                    <div id="ex-comment-preview-${safeId}">${renderCommentPreviewHtml(it.id)}</div>
                 </div>
             `;
 
             card.innerHTML = `
                 <div class="ex-post-head">
-                    <div class="ex-post-author-wrap">
-                        <div class="ex-post-avatar" aria-hidden="true">${esc(avatarChar)}</div>
-                        <div class="ex-post-author-info">
-                            <div class="ex-post-author-line">
-                                <span class="ex-post-author">${esc(authorName)}</span>
-                                ${verifiedIcon}
-                            </div>
-                            <div class="ex-meta-line">${metaItems.join('<span class="ex-meta-sep">·</span>')}</div>
+                    <div class="ex-post-author-info">
+                        <div class="ex-post-author-line">
+                            <span class="ex-post-author">${esc(authorName)}</span>
+                        </div>
+                        <div class="ex-post-datetime">
+                            <svg class="ex-inline-meta-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+                            <span>نشر منذ: ${esc(publishDateTime || 'غير محدد')}</span>
+                        </div>
+                        <div class="ex-dept-pill">
+                            <svg class="ex-inline-meta-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
+                            <span>القسم: ${esc(levelLabel)}، التخصص: ${esc(specLabel)} · ${esc(subjectLabel)}</span>
                         </div>
                     </div>
                     <div class="ex-post-head-end">
-                        <button type="button" class="ex-solve-badge-btn" onclick="openExSolveModal('${esc(it.id)}')">✍️ حل</button>
-                        <span class="ex-subject-badge">${esc(subjectLabel)}</span>
-                        ${shortId ? `<span class="ex-id-chip">#${esc(shortId)}</span>` : ''}
                         ${scoreBadge}
+                        <div class="ex-menu-wrap">
+                            <button type="button" id="ex-more-btn-${safeId}" class="ex-more-btn" aria-label="خيارات المنشور" aria-haspopup="menu" aria-expanded="false" onclick="exToggleCardMenu('${safeId}', event)">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+                            </button>
+                            <div id="ex-card-menu-${safeId}" class="ex-card-menu" role="menu" dir="rtl">
+                                ${menuItemsHtml}
+                            </div>
+                        </div>
                     </div>
                 </div>
                 <div class="ex-post-body">
                     <h4 class="ex-title">${esc(it.title)}</h4>
                     <div class="ex-statement">${formatExMathText(it.statement)}</div>
                     ${imgs}
-                    ${refSolUtilityHtml}
-                    ${teacherActions}
                 </div>
                 ${actionBarHtml}
                 ${refSolDrawer}
@@ -1477,6 +1544,196 @@
     function exId_safe(id) {
         return String(id || '').replace(/['"\\]/g, '');
     }
+
+    window.closeAllExCardMenus = function () {
+        document.querySelectorAll('.ex-card-menu.is-open').forEach(m => m.classList.remove('is-open'));
+        document.querySelectorAll('.ex-more-btn[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+        if (pendingDeleteId) {
+            pendingDeleteId = null;
+        }
+    };
+
+    window.exToggleCardMenu = function (exId, ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        const menu = $('ex-card-menu-' + exId);
+        const btn = $('ex-more-btn-' + exId);
+        if (!menu || !btn) return;
+        const willOpen = !menu.classList.contains('is-open');
+        window.closeAllExCardMenus();
+        if (willOpen) {
+            menu.classList.add('is-open');
+            btn.setAttribute('aria-expanded', 'true');
+        }
+    };
+
+    window.exTogglePin = async function (id) {
+        const it = items.find(x => x.id === id);
+        if (!it) return;
+        const nextPinned = !isExercisePinned(it);
+        const localMap = loadLocalBoolMap(LS_EX_PINNED);
+        localMap[id] = nextPinned;
+        saveLocalBoolMap(LS_EX_PINNED, localMap);
+        it.pinned = nextPinned;
+
+        const d = db();
+        const isSeed = it.source === 'platform' && Boolean(SEED[current().y]?.[current().s]?.[current().sub]?.some(s => s.id === id));
+        if (d && isTeacherMode && hasFirebaseAuthSession() && !isSeed) {
+            const { y, s, sub } = current();
+            try {
+                await d.ref('exercises/' + y + '/' + s + '/' + sub + '/' + id).update({ pinned: nextPinned });
+            } catch (err) {
+                const utils = U();
+                const errTxt = utils && typeof utils.formatFirebaseErrorAr === 'function'
+                    ? utils.formatFirebaseErrorAr(err, 'تعذر تحديث التثبيت في قاعدة البيانات')
+                    : 'تعذر تحديث التثبيت في قاعدة البيانات';
+                msg(errTxt, true);
+                if (typeof showToast === 'function') showToast(errTxt, true);
+                renderList();
+                return;
+            }
+        }
+        const feedback = nextPinned ? 'تم تثبيت المنشور في أعلى القائمة' : 'تم إلغاء تثبيت المنشور';
+        msg(feedback);
+        if (typeof showToast === 'function') showToast(feedback);
+        renderList();
+    };
+
+    window.exToggleSolved = async function (id) {
+        const it = items.find(x => x.id === id);
+        if (!it) return;
+        const nextSolved = !isExerciseSolved(it);
+        const localMap = loadLocalBoolMap(LS_EX_SOLVED);
+        if (nextSolved) localMap[id] = true;
+        else delete localMap[id];
+        saveLocalBoolMap(LS_EX_SOLVED, localMap);
+
+        const prev = attempted[id] || null;
+        if (nextSolved) {
+            attempted[id] = prev ? Object.assign({}, prev, { solved: true, manualUnsolved: false }) : { solved: true, manualSolved: true, exercise: it.title, subject: current().sub };
+        } else {
+            if (prev && prev.gradedByTeacher) {
+                attempted[id] = Object.assign({}, prev, { solved: false, manualUnsolved: true });
+            } else if (prev && prev.score !== undefined) {
+                attempted[id] = Object.assign({}, prev, { solved: false, manualUnsolved: true });
+            } else {
+                delete attempted[id];
+            }
+        }
+
+        const d = db();
+        const u = uid();
+        if (d && u && hasFirebaseAuthSession()) {
+            const canWriteResult = !prev || !prev.gradedByTeacher;
+            if (canWriteResult) {
+                try {
+                    if (nextSolved && (!prev || prev.score === undefined)) {
+                        await d.ref('userExamResults/' + u + '/' + id).set({
+                            score: 0,
+                            solved: true,
+                            manualSolved: true,
+                            exercise: it.title,
+                            subject: current().sub,
+                            createdAt: ts()
+                        });
+                    } else if (!nextSolved && prev && prev.manualSolved === true) {
+                        await d.ref('userExamResults/' + u + '/' + id).remove();
+                    }
+                } catch (_) {}
+            }
+        }
+
+        const feedback = nextSolved ? 'تم تحديد التمرين كمحلول' : 'تم إلغاء حالة الحل';
+        msg(feedback);
+        if (typeof showToast === 'function') showToast(feedback);
+        renderList();
+    };
+
+    window.exTeacherTogglePublish = async function (id) {
+        const it = items.find(x => x.id === id);
+        if (!it) return;
+        if (!it.verified) {
+            return window.exTeacherApprove(id);
+        }
+        const d = db();
+        const utils = U();
+        if (!d || !hasFirebaseAuthSession()) {
+            msg('سجّل الدخول بحساب مخوّل أولاً لإلغاء النشر', true);
+            return;
+        }
+        const { y, s, sub } = current();
+        try {
+            await d.ref('exercises/' + y + '/' + s + '/' + sub + '/' + id).update({ verified: false });
+            it.verified = false;
+            msg('تم إلغاء نشر التمرين');
+            if (typeof showToast === 'function') showToast('تم إلغاء نشر التمرين');
+            load();
+        } catch (err) {
+            const errTxt = utils && typeof utils.formatFirebaseErrorAr === 'function'
+                ? utils.formatFirebaseErrorAr(err, 'تعذر إلغاء نشر التمرين')
+                : ('تعذر إلغاء النشر: ' + (err && err.code || 'تحقق من الصلاحيات'));
+            msg(errTxt, true);
+            if (typeof showToast === 'function') showToast(errTxt, true);
+        }
+    };
+
+    window.openExDetailsModal = function (id) {
+        const it = items.find(x => x.id === id);
+        const modal = $('exDetailsModal');
+        const body = $('exDetailsModalBody');
+        const foot = $('exDetailsModalFoot');
+        const titleEl = $('exDetailsModalTitle');
+        if (!it || !modal || !body || !foot) return;
+
+        const cur = current();
+        const levelLabel = YEARS[cur.y] || 'السنة الأولى';
+        const specLabel = SPECS[cur.s] || 'إعلام آلي';
+        const subjectLabel = SUBJECTS[cur.sub] || 'جبر';
+        const authorName = it.studentName ? it.studentName : (it.verified ? 'مرساة طالب' : 'طالب');
+        const dt = formatPublishDateTime(it.createdAt) || formatRelativeTime(it.createdAt);
+        const res = attempted[it.id];
+        const statusText = it.verified ? 'منشور ومعتمد' : 'غير منشور (بانتظار الاعتماد)';
+        const imgs = (it.statementImages || []).map(i => safeImgUrl(imgSrc(i))).filter(Boolean)
+            .map(src => `<img class="ex-pic" ${renderSafeImgAttr(src)} alt="صورة نص التمرين" loading="lazy" onclick="openExImageLightbox('${esc(src)}')" style="cursor:zoom-in;" onerror="window.exHandleImgError(this)">`).join('');
+        const solPics = (it.solutionImages || []).map(i => safeImgUrl(imgSrc(i))).filter(Boolean)
+            .map(src => `<img class="ex-pic" ${renderSafeImgAttr(src)} alt="صورة الحل المرجعي" loading="lazy" onclick="openExImageLightbox('${esc(src)}')" style="cursor:zoom-in;" onerror="window.exHandleImgError(this)">`).join('');
+        const hasRefSol = Boolean(it.solution || solPics);
+
+        if (titleEl) titleEl.textContent = it.title || 'تفاصيل التمرين';
+        body.innerHTML = `
+            <div class="ex-details-meta">
+                <div class="ex-details-author">${esc(authorName)}</div>
+                ${dt ? `<div class="ex-post-datetime"><svg class="ex-inline-meta-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg><span>نشر منذ: ${esc(dt)}</span></div>` : ''}
+                <div class="ex-dept-pill"><svg class="ex-inline-meta-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg><span>القسم: ${esc(levelLabel)}، التخصص: ${esc(specLabel)} · ${esc(subjectLabel)}</span></div>
+                <div class="ex-details-status-row">
+                    <span class="ex-details-status-tag">${esc(statusText)}</span>
+                    ${isExerciseSolved(it) ? '<span class="ex-details-status-tag is-solved">محلول</span>' : ''}
+                    ${res && res.score !== undefined ? `<span class="ex-score-chip">${res.score} / 20</span>` : ''}
+                </div>
+            </div>
+            <div class="ex-details-section">
+                <div class="ex-details-label">نص التمرين</div>
+                <div class="ex-statement">${formatExMathText(it.statement || '')}</div>
+                ${imgs ? `<div class="ex-details-pics">${imgs}</div>` : ''}
+            </div>
+            ${hasRefSol ? `
+            <div class="ex-details-section ex-details-refsol">
+                <div class="ex-details-label is-refsol">الحل المرجعي</div>
+                ${it.solution ? `<div class="ex-refsol-text">${formatExMathText(it.solution)}</div>` : ''}
+                ${solPics ? `<div class="ex-details-pics">${solPics}</div>` : ''}
+            </div>` : ''}
+        `;
+        foot.innerHTML = `
+            <button type="button" class="ex-btn-ghost" onclick="closeExDetailsModal()">إغلاق</button>
+            <button type="button" class="ex-btn-primary" onclick="closeExDetailsModal(); openExSolveModal('${esc(it.id)}');">حل هذا التمرين</button>
+        `;
+        hydrateSafeExamImages(body);
+        modal.classList.remove('hidden');
+    };
+
+    window.closeExDetailsModal = function () {
+        const modal = $('exDetailsModal');
+        if (modal) modal.classList.add('hidden');
+    };
 
     window.exTeacherApprove = async function (id) {
         const d = db();
@@ -1504,10 +1761,15 @@
         renderList();
     };
 
-    window.exTeacherDelete = async function (id, confirmed) {
+    window.exTeacherDelete = async function (id, confirmed, ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
         if (!confirmed) {
             pendingDeleteId = id;
             renderList();
+            const menu = $('ex-card-menu-' + id);
+            const btn = $('ex-more-btn-' + id);
+            if (menu) menu.classList.add('is-open');
+            if (btn) btn.setAttribute('aria-expanded', 'true');
             return;
         }
         pendingDeleteId = null;
@@ -3799,8 +4061,16 @@ ${scratch ? scratch : '(اكتفى الطالب برفع صور ورقة الح�
     window.addEventListener('online', () => updateNetworkBanner());
     window.addEventListener('offline', () => updateNetworkBanner());
 
+    document.addEventListener('click', (e) => {
+        if (!e.target || !e.target.closest || !e.target.closest('.ex-menu-wrap')) {
+            window.closeAllExCardMenus();
+        }
+    });
+
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
+            window.closeAllExCardMenus();
+            closeExDetailsModal();
             closeExGradingModal();
             closeExPublishModal();
             closeExImageLightbox();
