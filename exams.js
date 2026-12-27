@@ -923,9 +923,25 @@
 
         const teacherBadge = $('exTeacherToggleBtn');
         if (teacherBadge) {
-            teacherBadge.textContent = isTeacherMode ? 'وضع الأستاذ ✓' : 'وضع الأستاذ';
+            const labelEl = $('exTeacherToggleLabel');
+            const labelText = isTeacherMode ? 'وضع أستاذ ✓' : 'وضع أستاذ';
+            if (labelEl) {
+                labelEl.textContent = labelText;
+            } else {
+                teacherBadge.textContent = labelText;
+            }
             teacherBadge.className = isTeacherMode ? 'ex-teacher-toggle active' : 'ex-teacher-toggle';
             teacherBadge.setAttribute('aria-pressed', isTeacherMode ? 'true' : 'false');
+        }
+
+        const filtersBtn = $('exFiltersToggleBtn');
+        const controlsBar = $('exUnifiedControlsBar');
+        if (filtersBtn && controlsBar) {
+            const isExpanded = window.getComputedStyle
+                ? window.getComputedStyle(controlsBar).display !== 'none'
+                : !controlsBar.classList.contains('is-collapsed');
+            filtersBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+            filtersBtn.classList.toggle('is-active', isExpanded);
         }
 
         syncAccountIdInputs();
@@ -937,6 +953,22 @@
         if (view === 'history') renderHistory();
         if (view === 'teacher' && isTeacherMode) renderTeacher();
     }
+
+    window.toggleExFiltersPanel = function () {
+        const controlsBar = $('exUnifiedControlsBar');
+        const filtersBtn = $('exFiltersToggleBtn');
+        if (!controlsBar) return;
+        const currentlyVisible = window.getComputedStyle
+            ? window.getComputedStyle(controlsBar).display !== 'none'
+            : !controlsBar.classList.contains('is-collapsed');
+        const willOpen = !currentlyVisible;
+        controlsBar.classList.toggle('is-open', willOpen);
+        controlsBar.classList.toggle('is-collapsed', !willOpen);
+        if (filtersBtn) {
+            filtersBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+            filtersBtn.classList.toggle('is-active', willOpen);
+        }
+    };
 
     window.toggleTeacherMode = function () {
         const cur = localStorage.getItem('ssp_teacher_mode') === '1';
@@ -1416,25 +1448,6 @@
         }
     };
 
-    function renderProgressBanner() {
-        const banner = $('exProgressBanner');
-        if (!banner) return;
-        if (!items.length || isLoadingList) {
-            banner.classList.add('hidden');
-            return;
-        }
-        const total = items.length;
-        const solvedCount = items.filter(it => isExerciseSolved(it)).length;
-        const pct = Math.round((solvedCount / total) * 100);
-
-        banner.classList.remove('hidden');
-        banner.innerHTML = `
-            <div class="ex-progress-pill" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="تقدمك في المادة">
-                <span class="ex-progress-ratio" dir="ltr">${solvedCount} / ${total} (${pct}%)</span>
-            </div>
-        `;
-    }
-
     window.exStartSolving = function (exId) {
         if (typeof openExSolveModal === 'function') {
             openExSolveModal(exId);
@@ -1471,7 +1484,6 @@
     function renderList() {
         const box = $('exList');
         if (!box) return;
-        renderProgressBanner();
         if (isLoadingList) {
             box.innerHTML = skeletonCardsHtml(3);
             return;
@@ -3302,7 +3314,6 @@ ${scratch ? scratch : '(اكتفى الطالب برفع صور ورقة الح�
             }
 
             renderList();
-            renderProgressBanner();
             if (typeof showToast === 'function') showToast(`اكتمل التصحيح بالذكاء الاصطناعي بنجاح: ${score}/20 ✅`);
         } catch (err) {
             console.error('[exSolveAiGrading]', err);

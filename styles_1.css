@@ -2458,8 +2458,13 @@ body.in-messenger-view .main-area,
 .ex-head-actions {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
+    gap: 8px;
+    flex-wrap: nowrap;
+    min-width: 0;
+}
+
+.ex-head-actions .ex-publish-cta {
+    border-radius: 999px;
 }
 
 /* Segmented Mode Tabs */
@@ -2513,12 +2518,16 @@ body.in-messenger-view .main-area,
     min-width: 0;
 }
 
+.ex-controls-bar.is-collapsed {
+    display: none;
+}
+
 .ex-filters-academic {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 8px;
-    flex: 1.3;
-    min-width: 280px;
+    flex: 1 1 100%;
+    min-width: 0;
 }
 
 .ex-select {
@@ -2595,26 +2604,12 @@ body.in-messenger-view .main-area,
     font-weight: 500;
 }
 
-.ex-list-subbar {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 10px;
-    margin-bottom: 14px;
-    flex-wrap: wrap;
-}
-
-.ex-filter-select {
-    flex: 0 0 auto;
-    width: auto;
-    min-width: 158px;
-}
-
 .ex-select:focus-visible,
 .ex-input:focus-visible,
 .ex-comment-input:focus-visible,
 .ex-tab:focus-visible,
 .ex-teacher-toggle:focus-visible,
+.ex-filters-toggle-btn:focus-visible,
 .ex-sub-pill:focus-visible,
 .ex-comment-reply-btn:focus-visible,
 .ex-post-action-btn:focus-visible {
@@ -2624,10 +2619,14 @@ body.in-messenger-view .main-area,
 
 .ex-status {
     font-size: 12.5px;
-    min-height: 16px;
     margin-bottom: 8px;
     font-weight: 600;
     color: var(--ds-success, #059669);
+}
+
+.ex-status:empty {
+    display: none;
+    margin-bottom: 0;
 }
 
 .ex-network-banner {
@@ -2644,37 +2643,6 @@ body.in-messenger-view .main-area,
     color: #92400e;
     font-size: 13px;
     font-weight: 600;
-}
-
-.ex-progress-banner {
-    display: inline-flex;
-    align-items: center;
-    padding: 0;
-    background: transparent;
-    border: none;
-}
-
-.ex-progress-pill {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 38px;
-    padding: 6px 16px;
-    border-radius: 999px;
-    background: #dbeafe;
-    border: 1px solid #bfdbfe;
-    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.08);
-}
-
-.ex-progress-ratio {
-    direction: ltr;
-    unicode-bidi: isolate;
-    display: inline-block;
-    font-size: 13px;
-    font-weight: 800;
-    color: #1d4ed8;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
 }
 
 /* Action Buttons Hierarchy */
@@ -2803,26 +2771,83 @@ body.in-messenger-view .main-area,
 
 .ex-teacher-toggle {
     min-height: 40px;
-    background: #eef4ff;
+    background: #ffffff;
     color: #1d4ed8;
-    border: 1.5px solid #bfdbfe;
-    padding: 7px 16px;
-    border-radius: 12px;
+    border: 1.5px solid #2563eb;
+    padding: 7px 14px;
+    border-radius: 999px;
     font-size: 13.5px;
     font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
     cursor: pointer;
     white-space: nowrap;
     box-shadow: 0 4px 12px rgba(37, 99, 235, 0.08);
-    transition: all 0.16s ease;
+    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+    box-sizing: border-box;
+}
+.ex-teacher-cap-svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
 }
 .ex-teacher-toggle:hover {
-    border-color: #2563eb;
-    background: #dbeafe;
+    border-color: #1d4ed8;
+    background: #eff6ff;
 }
 .ex-teacher-toggle.active {
-    background: #1d4ed8;
+    background: linear-gradient(145deg, #2563eb 0%, #1d4ed8 100%);
     color: #ffffff;
     border-color: #1d4ed8;
+    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.24);
+}
+
+.ex-filters-toggle-btn {
+    width: 52px;
+    min-width: 52px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+    border-radius: 999px;
+    border: none;
+    background: linear-gradient(145deg, #2563eb 0%, #1d4ed8 100%);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 52px;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.22);
+    transition: background-color 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
+    box-sizing: border-box;
+}
+.ex-filters-toggle-btn:hover {
+    background: linear-gradient(145deg, #1d4ed8 0%, #1e40af 100%);
+    box-shadow: 0 8px 20px rgba(29, 78, 216, 0.28);
+}
+.ex-filters-toggle-btn.is-active {
+    background: linear-gradient(145deg, #1d4ed8 0%, #1e3a8a 100%);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2), 0 6px 16px rgba(29, 78, 216, 0.26);
+}
+.ex-filters-svg {
+    width: 21px;
+    height: 21px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+}
+.ex-filters-svg circle {
+    fill: #1d4ed8;
 }
 
 /* Base Card Surface */
@@ -4581,11 +4606,35 @@ body.in-messenger-view .main-area,
     .ex-section-head { align-items: center; }
     .ex-head-icon-badge { width: 38px; height: 38px; border-radius: 11px; }
     .ex-head-icon-badge svg { width: 20px; height: 20px; }
-    .ex-head-actions { width: 100%; }
-    .ex-head-actions > button {
-        flex: 1;
-        min-height: 42px;
+    .ex-head-actions {
+        width: 100%;
+        display: flex;
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+    }
+    .ex-head-actions .ex-publish-cta,
+    .ex-head-actions .ex-teacher-toggle {
+        flex: 1 1 0;
+        min-width: 0;
+        height: 44px;
+        min-height: 44px;
+        padding: 0 10px;
+        border-radius: 999px;
+        font-size: 13px;
         justify-content: center;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .ex-head-actions .ex-filters-toggle-btn {
+        flex: 0 0 54px;
+        width: 54px;
+        min-width: 54px;
+        height: 44px;
+        min-height: 44px;
+        padding: 0;
+        border-radius: 999px;
     }
     .ex-tabs {
         display: grid;
@@ -4603,13 +4652,16 @@ body.in-messenger-view .main-area,
         flex-direction: column;
         align-items: stretch;
     }
+    .ex-controls-bar:not(.is-open) {
+        display: none;
+    }
+    .ex-controls-bar.is-open {
+        display: flex;
+    }
     .ex-filters-academic {
         width: 100%;
         min-width: 0;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .ex-filters-academic > select:last-child {
-        grid-column: 1 / -1;
     }
     .ex-unified-search {
         width: 100%;
@@ -4617,15 +4669,6 @@ body.in-messenger-view .main-area,
         min-height: 42px;
     }
     .ex-select { min-height: 42px; }
-    .ex-list-subbar {
-        flex-direction: row;
-        align-items: center;
-        justify-content: space-between;
-    }
-    .ex-filter-select {
-        flex: 1;
-        min-width: 0;
-    }
     .ex-post-head {
         padding: 14px 14px 8px;
         gap: 8px;
@@ -4663,6 +4706,21 @@ body.in-messenger-view .main-area,
         border-radius: 20px 20px 0 0;
     }
     .ex-dialog-foot button { flex: 1; min-height: 44px; }
+}
+
+@media (max-width: 359px) {
+    .ex-head-actions { gap: 6px; }
+    .ex-head-actions .ex-publish-cta,
+    .ex-head-actions .ex-teacher-toggle {
+        font-size: 12px;
+        padding: 0 8px;
+        gap: 4px;
+    }
+    .ex-head-actions .ex-filters-toggle-btn {
+        flex: 0 0 48px;
+        width: 48px;
+        min-width: 48px;
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {
