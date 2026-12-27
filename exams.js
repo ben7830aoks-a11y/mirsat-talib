@@ -74,17 +74,116 @@
     let pendingDeleteId = null;
     let aiGradeServerUnavailableMsg = '';
 
-    function hasFirebaseAuthSession() {
+    let moderatorCheckUid = '';
+    let moderatorCheckAllowed = false;
+    let moderatorCheckPromise = null;
+
+    function getAuthUserUid() {
         try {
-            return Boolean(typeof firebase !== 'undefined' && firebase.auth && firebase.auth().currentUser && uid());
-        } catch (_) {
-            return Boolean(uid());
-        }
+            if (typeof firebase !== 'undefined' && firebase.auth) {
+                const user = firebase.auth().currentUser;
+                return user && typeof user.uid === 'string' ? user.uid.trim() : '';
+            }
+        } catch (_) {}
+        return '';
+    }
+
+    function hasFirebaseAuthSession() {
+        return Boolean(getAuthUserUid());
     }
 
     function isRealAdminTeacher() {
         const curUser = window.currentUser || {};
         return curUser.email === 'ben7830aoks@gmail.com' && hasFirebaseAuthSession();
+    }
+
+    function getPostAuthorUid(post) {
+        const utils = U();
+        if (utils && typeof utils.getExerciseAuthorUid === 'function') {
+            return utils.getExerciseAuthorUid(post);
+        }
+        if (!post || typeof post !== 'object') return '';
+        const authorUid = typeof post.authorUid === 'string' ? post.authorUid.trim() : '';
+        const createdBy = typeof post.createdBy === 'string' ? post.createdBy.trim() : '';
+        if (authorUid && createdBy && authorUid !== createdBy) return '';
+        return authorUid || createdBy || '';
+    }
+
+    function isModeratorRoleValue(role) {
+        const utils = U();
+        if (utils && typeof utils.isModeratorRole === 'function') {
+            return utils.isModeratorRole(role);
+        }
+        const normalized = typeof role === 'string' ? role.trim().toLowerCase() : '';
+        return normalized === 'teacher' || normalized === 'admin' || normalized === 'moderator';
+    }
+
+    function isCurrentUserAuthorizedModerator() {
+        const authUid = getAuthUserUid();
+        return Boolean(authUid && moderatorCheckUid === authUid && moderatorCheckAllowed === true);
+    }
+
+    function canCurrentUserDeleteExercise(post) {
+        const authUid = getAuthUserUid();
+        if (!authUid || !post || typeof post !== 'object' || post.isSeed === true) return false;
+        const utils = U();
+        if (utils && typeof utils.canDeleteExercise === 'function') {
+            return utils.canDeleteExercise(post, authUid, {
+                isAuthorizedModerator: isCurrentUserAuthorizedModerator()
+            });
+        }
+        const ownerUid = getPostAuthorUid(post);
+        if (ownerUid && ownerUid === authUid) return true;
+        return isCurrentUserAuthorizedModerator();
+    }
+
+    async function refreshModeratorAccess(targetUid) {
+        const authUid = typeof targetUid === 'string' ? targetUid.trim() : getAuthUserUid();
+        const d = db();
+        if (!authUid || !d) {
+            moderatorCheckUid = '';
+            moderatorCheckAllowed = false;
+            moderatorCheckPromise = null;
+            return false;
+        }
+        if (moderatorCheckUid === authUid && !moderatorCheckPromise) {
+            return moderatorCheckAllowed;
+        }
+        if (moderatorCheckPromise && moderatorCheckPromise.uid === authUid) {
+            return moderatorCheckPromise.promise;
+        }
+        const prevAllowed = moderatorCheckUid === authUid ? moderatorCheckAllowed : false;
+        const promise = (async () => {
+            let allowed = false;
+            try {
+                const teacherSnap = await d.ref('teachers/' + authUid).get();
+                if (teacherSnap && typeof teacherSnap.exists === 'function' && teacherSnap.exists()) {
+                    allowed = true;
+                }
+            } catch (_) {}
+            if (!allowed) {
+                try {
+                    const roleSnap = await d.ref('users/' + authUid + '/role').get();
+                    const roleVal = roleSnap && typeof roleSnap.val === 'function' ? roleSnap.val() : '';
+                    if (isModeratorRoleValue(roleVal)) {
+                        allowed = true;
+                    }
+                } catch (_) {}
+            }
+            if (getAuthUserUid() === authUid) {
+                moderatorCheckUid = authUid;
+                moderatorCheckAllowed = allowed;
+                if (prevAllowed !== allowed && view === 'list') {
+                    renderList();
+                }
+            }
+            if (moderatorCheckPromise && moderatorCheckPromise.uid === authUid) {
+                moderatorCheckPromise = null;
+            }
+            return allowed;
+        })();
+        moderatorCheckPromise = { uid: authUid, promise };
+        return promise;
     }
 
     // Track expanded discussion threads, reference solutions, likes & duplicate-submit locks
@@ -596,19 +695,22 @@
     async function load() {
         const { y, s, sub } = current();
         const seed = (SEED[y] && SEED[y][s] && SEED[y][s][sub]) || [];
-        items = seed.map(x => Object.assign({}, x, { source: 'platform' }));
+        items = seed.map(x => Object.assign({}, x, { source: 'platform', isSeed: true }));
         detachCommentListeners();
         lastLoadFailed = false;
 
         const d = db();
-        const u = uid();
+        const u = getAuthUserUid() || uid();
         if (d) {
             isLoadingList = true;
             if (view === 'list' && $('exList')) {
                 $('exList').innerHTML = skeletonCardsHtml(3);
             }
             try {
-                const snap = await d.ref('exercises/' + y + '/' + s + '/' + sub).get();
+                const [snap] = await Promise.all([
+                    d.ref('exercises/' + y + '/' + s + '/' + sub).get(),
+                    refreshModeratorAccess(getAuthUserUid())
+                ]);
                 if (snap && snap.forEach) {
                     const canCleanupJunk = isRealAdminTeacher();
                     snap.forEach(c => {
@@ -628,7 +730,9 @@
                             verified: !!v.verified,
                             pinned: !!v.pinned,
                             source: v.source || 'platform',
-                            createdBy: v.createdBy || '',
+                            isSeed: false,
+                            createdBy: typeof v.createdBy === 'string' ? v.createdBy.trim() : '',
+                            authorUid: typeof v.authorUid === 'string' ? v.authorUid.trim() : '',
                             teacherId: v.teacherId || '',
                             authorId: v.authorId || '',
                             studentName: v.studentName || '',
@@ -777,7 +881,11 @@
             const done = isExerciseSolved(it);
             if (f === 'todo' && done) return false;
             if (f === 'done' && !done) return false;
-            if (f === 'mine' && it.createdBy !== uid()) return false;
+            if (f === 'mine') {
+                const authUid = getAuthUserUid();
+                const ownerUid = getPostAuthorUid(it);
+                if (!authUid || !ownerUid || ownerUid !== authUid) return false;
+            }
             if (f === 'pending' && it.verified) return false;
             return true;
         }).sort((a, b) => {
@@ -791,6 +899,13 @@
         const curUser = window.currentUser || {};
         const isAuthTeacher = curUser.email === 'ben7830aoks@gmail.com' || localStorage.getItem('ssp_teacher_mode') === '1';
         isTeacherMode = isAuthTeacher;
+
+        const currentAuthUid = getAuthUserUid();
+        if (currentAuthUid !== moderatorCheckUid) {
+            moderatorCheckAllowed = false;
+            if (currentAuthUid) refreshModeratorAccess(currentAuthUid);
+            else moderatorCheckUid = '';
+        }
 
         const teacherTab = $('exTabTeacher');
         if (teacherTab) teacherTab.classList.toggle('hidden', !isTeacherMode);
@@ -1431,8 +1546,8 @@
             const commLabel = exComms.length > 0 ? `تعليق (${exComms.length})` : 'تعليق';
 
             const canModerate = Boolean(isTeacherMode);
-            const canDelete = Boolean(isTeacherMode || (it.createdBy && myUid && it.createdBy === myUid));
-            const isConfirmDel = pendingDeleteId === it.id;
+            const canDelete = canCurrentUserDeleteExercise(it);
+            const isConfirmDel = canDelete && pendingDeleteId === it.id;
 
             const safeId = esc(it.id);
             const menuItemsHtml = `
@@ -1763,6 +1878,28 @@
 
     window.exTeacherDelete = async function (id, confirmed, ev) {
         if (ev && ev.stopPropagation) ev.stopPropagation();
+        const d = db();
+        const utils = U();
+        const authUid = getAuthUserUid();
+        if (!d || !authUid) {
+            pendingDeleteId = null;
+            const authErr = 'سجّل الدخول بحساب مخوّل أولاً للحذف';
+            msg(authErr, true);
+            if (typeof showToast === 'function') showToast(authErr, true);
+            return;
+        }
+        if (moderatorCheckUid !== authUid) {
+            await refreshModeratorAccess(authUid);
+        }
+        const localItem = items.find(x => x.id === id);
+        if (!localItem || !canCurrentUserDeleteExercise(localItem)) {
+            pendingDeleteId = null;
+            const deniedTxt = 'لا تملك صلاحية حذف هذا المنشور';
+            msg(deniedTxt, true);
+            if (typeof showToast === 'function') showToast(deniedTxt, true);
+            renderList();
+            return;
+        }
         if (!confirmed) {
             pendingDeleteId = id;
             renderList();
@@ -1773,15 +1910,24 @@
             return;
         }
         pendingDeleteId = null;
-        const d = db();
-        const utils = U();
-        if (!d || !hasFirebaseAuthSession()) {
-            msg('سجّل الدخول بحساب مخوّل أولاً للحذف', true);
-            return;
-        }
         const { y, s, sub } = current();
+        const exRef = d.ref('exercises/' + y + '/' + s + '/' + sub + '/' + id);
         try {
-            await d.ref('exercises/' + y + '/' + s + '/' + sub + '/' + id).remove();
+            const liveSnap = await exRef.get();
+            if (!liveSnap || typeof liveSnap.exists !== 'function' || !liveSnap.exists()) {
+                msg('لم يعد هذا المنشور موجوداً', true);
+                load();
+                return;
+            }
+            const liveRecord = Object.assign({}, liveSnap.val() || {}, { isSeed: false });
+            if (!canCurrentUserDeleteExercise(liveRecord)) {
+                const deniedTxt = 'لا تملك صلاحية حذف هذا المنشور';
+                msg(deniedTxt, true);
+                if (typeof showToast === 'function') showToast(deniedTxt, true);
+                renderList();
+                return;
+            }
+            await exRef.remove();
             msg('تم حذف التمرين نهائياً');
             load();
         } catch (err) {
@@ -1790,6 +1936,7 @@
                 : ('تعذر الحذف: ' + (err && err.code || 'تحقق من الصلاحيات'));
             msg(errTxt, true);
             if (typeof showToast === 'function') showToast(errTxt, true);
+            renderList();
         }
     };
 

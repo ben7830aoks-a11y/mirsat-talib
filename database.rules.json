@@ -4,7 +4,7 @@
       "$uid": {
         ".read": "auth != null && auth.uid == $uid",
         ".write": "auth != null && auth.uid == $uid",
-        ".validate": "newData.hasChildren(['username']) && (!newData.hasChild('role') || (data.exists() && data.child('role').val() == newData.child('role').val()) || (newData.child('role').val() != 'teacher' && newData.child('role').val() != 'admin'))"
+        ".validate": "newData.hasChildren(['username']) && (!newData.hasChild('role') || (data.exists() && data.child('role').val() == newData.child('role').val()) || (newData.child('role').val() != 'teacher' && newData.child('role').val() != 'admin' && newData.child('role').val() != 'moderator'))"
       }
     },
     "publicProfiles": {
@@ -282,12 +282,12 @@
     },
     "exercises": {
       ".read": true,
-      ".write": "auth != null && (root.child('teachers').child(auth.uid).exists() || root.child('users').child(auth.uid).child('role').val() == 'teacher')",
       "$year": {
         "$major": {
           "$subject": {
             "$exerciseId": {
-              ".validate": "!newData.exists() || newData.hasChildren(['title'])"
+              ".write": "auth != null && (root.child('teachers').child(auth.uid).exists() || root.child('users').child(auth.uid).child('role').val() == 'teacher' || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'moderator' || (data.exists() && !newData.exists() && ((data.child('authorUid').isString() && data.child('authorUid').val() == auth.uid && (!data.hasChild('createdBy') || data.child('createdBy').val() == auth.uid)) || (data.child('createdBy').isString() && data.child('createdBy').val() == auth.uid && !data.hasChild('authorUid')))))",
+              ".validate": "!newData.exists() || (newData.hasChildren(['title']) && (!data.exists() || !data.hasChild('createdBy') || newData.child('createdBy').val() == data.child('createdBy').val()) && (!data.exists() || !data.hasChild('authorUid') || newData.child('authorUid').val() == data.child('authorUid').val()))"
             }
           }
         }

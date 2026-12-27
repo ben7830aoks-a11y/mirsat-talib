@@ -775,6 +775,34 @@
         return prefix + ': ' + (code || 'تحقق من الاتصال بالشبكة');
     }
 
+    function getExerciseAuthorUid(post) {
+        if (!post || typeof post !== 'object') return '';
+        const authorUid = typeof post.authorUid === 'string' ? post.authorUid.trim() : '';
+        const createdBy = typeof post.createdBy === 'string' ? post.createdBy.trim() : '';
+        if (authorUid && createdBy && authorUid !== createdBy) return '';
+        return authorUid || createdBy || '';
+    }
+
+    function isExerciseOwner(post, authUid) {
+        const currentUid = typeof authUid === 'string' ? authUid.trim() : '';
+        const ownerUid = getExerciseAuthorUid(post);
+        return Boolean(currentUid && ownerUid && currentUid === ownerUid);
+    }
+
+    function isModeratorRole(role) {
+        const normalized = typeof role === 'string' ? role.trim().toLowerCase() : '';
+        return normalized === 'teacher' || normalized === 'admin' || normalized === 'moderator';
+    }
+
+    function canDeleteExercise(post, authUid, options) {
+        const currentUid = typeof authUid === 'string' ? authUid.trim() : '';
+        if (!currentUid || !post || typeof post !== 'object') return false;
+        if (post.isSeed === true) return false;
+        if (isExerciseOwner(post, currentUid)) return true;
+        const isAuthorizedModerator = Boolean(options && options.isAuthorizedModerator === true);
+        return isAuthorizedModerator;
+    }
+
     return {
         SPECS,
         SUBJECTS,
@@ -810,6 +838,10 @@
         resolveAiGradeEndpoint,
         isPermissionDeniedError,
         formatFirebaseErrorAr,
-        resolveRecipientProfile
+        resolveRecipientProfile,
+        getExerciseAuthorUid,
+        isExerciseOwner,
+        isModeratorRole,
+        canDeleteExercise
     };
 }));

@@ -452,3 +452,65 @@ test('resolveRecipientProfile extracts real recipient name and account ID from p
     const matchedByUid = filterSubmissions([sub], { filterTeacherId: 'mine', myUid: 'uid_abc123', myTeacherId: 'OTHER1' });
     assert.equal(matchedByUid.length, 1);
 });
+
+test('exercise delete authorization enforces strict UID ownership and authorized moderator roles', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const {
+        getExerciseAuthorUid,
+        isExerciseOwner,
+        isModeratorRole,
+        canDeleteExercise
+    } = require('../exams-utils.js');
+
+    const alicePost = { id: 'p1', authorUid: 'uid_alice', createdBy: 'uid_alice', studentName: 'Amine' };
+    const legacyAlicePost = { id: 'p2', createdBy: 'uid_alice', studentName: 'Amine' };
+    const authorOnlyPost = { id: 'p3', authorUid: 'uid_alice', studentName: 'Amine' };
+    const sameNameBobPost = { id: 'p4', authorUid: 'uid_bob', createdBy: 'uid_bob', studentName: 'Amine' };
+    const mismatchedPost = { id: 'p5', authorUid: 'uid_alice', createdBy: 'uid_bob', studentName: 'Amine' };
+    const seedPost = { id: 'm1a1', isSeed: true, source: 'platform' };
+    const ownerlessPost = { id: 'p6', studentName: 'Amine' };
+
+    assert.equal(getExerciseAuthorUid(alicePost), 'uid_alice');
+    assert.equal(getExerciseAuthorUid(legacyAlicePost), 'uid_alice');
+    assert.equal(getExerciseAuthorUid(authorOnlyPost), 'uid_alice');
+    assert.equal(getExerciseAuthorUid(mismatchedPost), '');
+    assert.equal(getExerciseAuthorUid(ownerlessPost), '');
+
+    assert.equal(isExerciseOwner(alicePost, 'uid_alice'), true);
+    assert.equal(isExerciseOwner(sameNameBobPost, 'uid_alice'), false);
+    assert.equal(isExerciseOwner(mismatchedPost, 'uid_alice'), false);
+    assert.equal(isExerciseOwner(mismatchedPost, 'uid_bob'), false);
+    assert.equal(isExerciseOwner(ownerlessPost, 'uid_alice'), false);
+    assert.equal(isExerciseOwner(alicePost, ''), false);
+
+    assert.equal(isModeratorRole('teacher'), true);
+    assert.equal(isModeratorRole('admin'), true);
+    assert.equal(isModeratorRole('moderator'), true);
+    assert.equal(isModeratorRole('student'), false);
+    assert.equal(isModeratorRole(''), false);
+
+    assert.equal(canDeleteExercise(alicePost, 'uid_alice', { isAuthorizedModerator: false }), true);
+    assert.equal(canDeleteExercise(legacyAlicePost, 'uid_alice', { isAuthorizedModerator: false }), true);
+    assert.equal(canDeleteExercise(authorOnlyPost, 'uid_alice', { isAuthorizedModerator: false }), true);
+    assert.equal(canDeleteExercise(sameNameBobPost, 'uid_alice', { isAuthorizedModerator: false }), false);
+    assert.equal(canDeleteExercise(mismatchedPost, 'uid_alice', { isAuthorizedModerator: false }), false);
+    assert.equal(canDeleteExercise(ownerlessPost, 'uid_alice', { isAuthorizedModerator: false }), false);
+    assert.equal(canDeleteExercise(alicePost, '', { isAuthorizedModerator: true }), false);
+    assert.equal(canDeleteExercise(seedPost, 'uid_alice', { isAuthorizedModerator: true }), false);
+    assert.equal(canDeleteExercise(sameNameBobPost, 'uid_mod', { isAuthorizedModerator: true }), true);
+
+    const rules = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../database.rules.json'), 'utf8')).rules;
+    assert.equal(rules.exercises['.write'], undefined, 'exercises parent must not override child delete ownership rules');
+    const exRule = rules.exercises['$year']['$major']['$subject']['$exerciseId'];
+    assert.match(exRule['.write'], /!newData\.exists\(\)/);
+    assert.match(exRule['.write'], /data\.child\('authorUid'\)\.val\(\) == auth\.uid/);
+    assert.match(exRule['.write'], /data\.child\('createdBy'\)\.val\(\) == auth\.uid/);
+    assert.match(exRule['.write'], /root\.child\('teachers'\)\.child\(auth\.uid\)\.exists\(\)/);
+    assert.match(exRule['.write'], /role'\)\.val\(\) == 'admin'/);
+    assert.match(exRule['.write'], /role'\)\.val\(\) == 'moderator'/);
+    assert.match(exRule['.validate'], /newData\.child\('createdBy'\)\.val\(\) == data\.child\('createdBy'\)\.val\(\)/);
+    assert.match(exRule['.validate'], /newData\.child\('authorUid'\)\.val\(\) == data\.child\('authorUid'\)\.val\(\)/);
+    assert.match(rules.users['$uid']['.validate'], /!= 'moderator'/);
+});
+
